@@ -1,5 +1,6 @@
 from flask import jsonify, request
 
+from ..middlewares.auth import exigir_proprio_ou_admin_id
 from ..middlewares.errors import AppError
 from ..models import pedido_model
 from ..services import notificacao_service
@@ -16,6 +17,7 @@ def criar():
 
     if not usuario_id:
         raise AppError("Usuario ID é obrigatório")
+    exigir_proprio_ou_admin_id(usuario_id)
 
     itens_validados = validar_itens_pedido(itens)
 

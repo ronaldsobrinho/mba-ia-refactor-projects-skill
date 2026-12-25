@@ -87,9 +87,9 @@ Leia `references/mvc-guidelines.md` e `references/refactoring-playbook.md` antes
 3. Repita as **mesmas requisições** da linha de base e compare status code e chaves de resposta. Nas rotas que passaram a ser protegidas, faça o login com o admin de teste documentado no README e envie o token.
    - Diferença que corresponde a uma mudança de contrato permitida (3.2.3) → registre como esperada.
    - Qualquer outra diferença ou erro → corrija o código e repita a validação desde o passo 1 (até 3 tentativas; se persistir, reporte o que falhou com a saída do erro).
-4. **Testes negativos**, quando o finding correspondente existir: rota protegida sem token → 401; com token inventado (inclusive o formato falso antigo) → 401; com usuário comum → 403; rota de execução livre → 404; **cada** rota `DELETE` sem token → 401; criação/checkout sem senha, ou com senha que não é texto → 400; papel de admin enviado no corpo por anônimo → ignorado.
+4. **Testes negativos**, quando o finding correspondente existir: **todas** as rotas não públicas chamadas sem token → 401; recurso de outro usuário → 403; com token inventado (inclusive o formato falso antigo) → 401; com usuário comum → 403; rota de execução livre → 404; **cada** rota `DELETE` sem token → 401; criação/checkout sem senha, ou com senha que não é texto → 400; papel de admin enviado no corpo por anônimo → ignorado.
 5. Releia a lista de correções obrigatórias item a item e aponte o arquivo:linha que cumpre cada um. Item sem evidência volta para a 3.3.
-6. Varra novamente o código novo com os sinais do catálogo. Nenhum CRITICAL ou HIGH pode permanecer; MEDIUM ou LOW que permanecer é listado com o motivo.
+6. Procure no código, inclusive no seed e na config, por senha escrita como literal ou valor padrão: não pode haver nenhuma. Varra novamente o código novo com os sinais do catálogo. Nenhum CRITICAL ou HIGH pode permanecer; MEDIUM ou LOW que permanecer é listado com o motivo.
 7. Encerre o processo que você iniciou e apague os bancos/arquivos gerados pela validação que sejam ignorados pelo `.gitignore`.
 
 ### 3.5 Saída da Fase 3

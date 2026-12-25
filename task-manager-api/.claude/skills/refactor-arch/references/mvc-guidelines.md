@@ -98,20 +98,31 @@ Mudanças de contrato **obrigatórias** quando o finding existe, todas listadas 
 | Token falso ou previsível | O login passa a emitir token assinado com expiração, no mesmo campo de resposta. O token antigo responde 401. |
 | Projeto com rota de admin e sem login | Cria-se o login mínimo (ex.: `POST /api/login`) e o papel do usuário. |
 | Papel (`role`, `tipo`, `is_admin`) aceito do corpo | Só um admin autenticado atribui papel; dos demais, o campo é ignorado: na criação vale o papel comum, na alteração o papel atual **não muda**. |
-| Senha padrão quando ausente | A requisição sem senha responde 400. Nunca há senha padrão. |
+| Senha padrão (na requisição, na config ou no seed) | A requisição sem senha responde 400 e nenhuma senha fica escrita no código, nem como valor padrão de variável. |
 | Campo sensível na resposta (senha, hash, segredo, caminho do banco) | O campo é removido. |
 | Entrada inválida que hoje dá 500 | 400. |
 
-As demais rotas continuam anônimas como eram, salvo quando a recomendação de um CRITICAL ou HIGH pedir o contrário.
+### Nível de acesso de cada rota
+
+Toda rota do mapa de endpoints recebe um nível declarado. **Na dúvida, exige login**; só é pública a rota listada como pública.
+
+| Nível | Rotas |
+|---|---|
+| Público | home, health, login, cadastro, checkout e leitura de catálogo (produtos, cursos, categorias) |
+| Próprio usuário ou admin | perfil e recursos que pertencem a alguém (pedidos, tasks): ver, criar e editar. Listagens devolvem só o que é de quem chama; admin vê tudo |
+| Admin | criar e editar catálogo, mudar status de pedido, listar todos os usuários ou pedidos, relatórios e todo `DELETE` |
+
+Rota sem nível definido é finding aberto. A tabela vai na saída da Fase 3 e no README do projeto.
 
 ### Credenciais de teste
 
 A validação precisa ser reproduzível a partir de um clone limpo, sem configuração obrigatória:
 
 - O seed cria (ou mantém) um usuário **admin** e um usuário comum de teste, com a senha gravada como hash.
-- O valor de teste pode ser sobrescrito por variável de ambiente (ex.: `ADMIN_SEED_PASSWORD`); o nome vai para o `.env.example`.
+- A senha vem **só** de variável de ambiente (`ADMIN_SEED_PASSWORD`, `USER_SEED_PASSWORD`), sem valor padrão no código. Sem a variável, a conta recebe uma senha aleatória que ninguém conhece e a aplicação sobe normalmente.
+- Os valores de teste ficam no `.env.example` e no README.
 - O `README.md` do projeto documenta e-mail e senha de teste, marcados como **só para desenvolvimento**, e mostra como obter o token e chamar uma rota protegida.
-- Credencial de seed é dado de teste declarado. Ela **não** vira senha padrão: nenhuma requisição sem senha recebe esse valor.
+- O valor de teste existe só na documentação: nenhum arquivo de código o contém.
 
 ## 5. Configuração
 
@@ -140,6 +151,7 @@ A validação precisa ser reproduzível a partir de um clone limpo, sem configur
 - [ ] Endpoints preservados respondem como antes (os protegidos, com o token de admin).
 - [ ] Nenhuma rota executa SQL, comando ou código vindo do cliente.
 - [ ] Rotas de admin respondem 401 sem token e 403 com usuário comum.
-- [ ] Nenhuma senha padrão no código.
+- [ ] Nenhuma senha escrita no código, nem no seed, nem como valor padrão.
+- [ ] Toda rota tem nível de acesso declarado, e só as listadas como públicas respondem sem token.
 - [ ] Toda recomendação de CRITICAL e HIGH aplicada por inteiro.
 - [ ] Credenciais de teste documentadas no README.

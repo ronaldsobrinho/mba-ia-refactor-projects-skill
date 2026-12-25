@@ -1,3 +1,4 @@
+import secrets
 import sqlite3
 
 from flask import g
@@ -76,6 +77,11 @@ def init_app(app):
         _seed_if_empty(db)
 
 
+def _hash_seed(senha):
+    # Sem a variável de ambiente a conta recebe uma senha aleatória que ninguém conhece.
+    return generate_password_hash(senha or secrets.token_urlsafe(32))
+
+
 def _seed_if_empty(db):
     if db.execute("SELECT COUNT(*) FROM produtos").fetchone()[0] == 0:
         db.executemany(
@@ -85,9 +91,9 @@ def _seed_if_empty(db):
 
     if db.execute("SELECT COUNT(*) FROM usuarios").fetchone()[0] == 0:
         usuarios_seed = [
-            ("Admin", "admin@loja.com", generate_password_hash(Settings.ADMIN_SEED_PASSWORD), "admin"),
-            ("João Silva", "joao@email.com", generate_password_hash("123456"), "cliente"),
-            ("Maria Santos", "maria@email.com", generate_password_hash("senha123"), "cliente"),
+            ("Admin", "admin@loja.com", _hash_seed(Settings.ADMIN_SEED_PASSWORD), "admin"),
+            ("João Silva", "joao@email.com", _hash_seed(Settings.USER_SEED_PASSWORD), "cliente"),
+            ("Maria Santos", "maria@email.com", _hash_seed(Settings.USER_SEED_PASSWORD), "cliente"),
         ]
         db.executemany(
             "INSERT INTO usuarios (nome, email, senha, tipo) VALUES (?, ?, ?, ?)",

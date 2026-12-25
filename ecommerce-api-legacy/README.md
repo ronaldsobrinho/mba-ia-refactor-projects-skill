@@ -15,7 +15,7 @@ Exemplos de requisições estão em `api.http`.
 
 ## Configuração
 
-Variáveis de ambiente opcionais (ver `.env.example`); sem elas a aplicação sobe com os mesmos defaults de desenvolvimento:
+Variáveis de ambiente (ver `.env.example`). Nenhuma é obrigatória para a aplicação subir:
 
 | Variável | Uso | Default |
 |---|---|---|
@@ -25,18 +25,34 @@ Variáveis de ambiente opcionais (ver `.env.example`); sem elas a aplicação so
 | `SMTP_USER` | Usuário de envio de e-mail | vazio |
 | `SECRET_KEY` | Chave de assinatura dos tokens de autenticação | aleatória a cada boot |
 | `TOKEN_TTL_MS` | Validade do token em milissegundos | `3600000` (1h) |
-| `ADMIN_SEED_PASSWORD` | Senha do usuário admin de teste criado no seed | `admin123` |
+| `ADMIN_SEED_PASSWORD` | Senha do usuário admin de teste | nenhum (aleatória) |
+| `USER_SEED_PASSWORD` | Senha do usuário comum de teste | nenhum (aleatória) |
 
 ## Autenticação e credenciais de teste
 
-`GET /api/admin/financial-report` e `DELETE /api/users/:id` exigem um token de administrador.
+| Nível | Rotas |
+|---|---|
+| Público | `POST /api/login`, `POST /api/checkout` (usuário já existente precisa informar a senha correta) |
+| Admin | `GET /api/admin/financial-report`, `DELETE /api/users/:id` |
 
-Credenciais de teste criadas pelo seed (**só para desenvolvimento**):
+Credenciais de teste (**só para desenvolvimento**).
+
+Defina as senhas de teste **antes do primeiro boot**. Sem elas a aplicação sobe, mas as contas do seed recebem uma senha aleatória e ninguém consegue entrar.
+
+```powershell
+$env:ADMIN_SEED_PASSWORD = "admin123"
+$env:USER_SEED_PASSWORD = "123"
+```
+
+```bash
+export ADMIN_SEED_PASSWORD=admin123 USER_SEED_PASSWORD=123
+```
+
 
 | Papel | E-mail | Senha |
 |---|---|---|
-| admin | `admin@fullcycle.com.br` | `admin123` (ou o valor de `ADMIN_SEED_PASSWORD`) |
-| user  | `leonan@fullcycle.com.br` | `123` |
+| admin | `admin@fullcycle.com.br` | o valor de `ADMIN_SEED_PASSWORD` |
+| user  | `leonan@fullcycle.com.br` | o valor de `USER_SEED_PASSWORD` |
 
 Para obter o token:
 

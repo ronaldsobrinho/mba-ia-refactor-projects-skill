@@ -8,5 +8,6 @@ module.exports = Object.freeze({
     smtpUser: process.env.SMTP_USER || '',
     secretKey: process.env.SECRET_KEY || crypto.randomBytes(32).toString('hex'),
     tokenTtlMs: Number(process.env.TOKEN_TTL_MS) || 60 * 60 * 1000,
-    adminSeedPassword: process.env.ADMIN_SEED_PASSWORD || 'admin123',
+    adminSeedPassword: process.env.ADMIN_SEED_PASSWORD,
+    userSeedPassword: process.env.USER_SEED_PASSWORD,
 });

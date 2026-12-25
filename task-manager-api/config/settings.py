@@ -20,4 +20,5 @@ class Settings:
     EMAIL_USER = os.environ.get('EMAIL_USER', '')
     EMAIL_PASSWORD = os.environ.get('EMAIL_PASSWORD', '')
 
-    ADMIN_SEED_PASSWORD = os.environ.get('ADMIN_SEED_PASSWORD', '1234')
+    ADMIN_SEED_PASSWORD = os.environ.get('ADMIN_SEED_PASSWORD')
+    USER_SEED_PASSWORD = os.environ.get('USER_SEED_PASSWORD')

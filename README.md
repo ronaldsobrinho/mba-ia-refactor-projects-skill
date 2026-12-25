@@ -84,7 +84,7 @@ refactor-arch/
 - **`disable-model-invocation: true`.** A skill reescreve o projeto inteiro; ela só roda quando chamada explicitamente com `/refactor-arch`, nunca por iniciativa do modelo.
 - **Fases 1 e 2 são somente leitura.** A regra geral proíbe criar, editar ou apagar arquivos antes da confirmação. A Fase 2 termina com a pergunta `Phase 2 complete. Proceed with refactoring (Phase 3)? [y/n]` e para.
 - **Catálogo ligado ao playbook.** Cada anti-pattern (`AP-xx`) aponta para a transformação que o corrige (`PB-xx`). O relatório cita o AP, e a Fase 3 aplica o PB correspondente.
-- **Segurança vence preservação.** O `mvc-guidelines.md` preserva o contrato (rotas, métodos, status, formato do corpo) em tudo que não for a própria falha. As mudanças obrigatórias são fechadas em uma tabela: remover execução de SQL livre, exigir admin em rota administrativa e em todo `DELETE`, proteger alteração de conta, token assinado no lugar de token falso, nunca senha padrão, remover dado sensível e trocar 500 por 400. Tudo o que mudar sai listado em `Contract changes`.
+- **Segurança vence preservação.** O `mvc-guidelines.md` preserva o contrato (rotas, métodos, status, formato do corpo) em tudo que não for a própria falha. As mudanças obrigatórias são fechadas em uma tabela: remover execução de SQL livre, nível de acesso declarado em toda rota (pública, própria ou admin), token assinado no lugar de token falso, nenhuma senha no código, remover dado sensível e trocar 500 por 400. Tudo o que mudar sai listado em `Contract changes`.
 - **Recomendação aplicada por inteiro.** Antes de refatorar, a Fase 3 quebra a recomendação de cada CRITICAL e HIGH em itens verificáveis e, no fim, aponta o arquivo e a linha que cumpre cada um. Nenhum deles pode ficar como remanescente.
 - **Validação por linha de base.** Antes de mexer no código, a Fase 3 sobe a aplicação original e chama todos os endpoints do mapa da Fase 1, mais uma rota inexistente (404) e um método não suportado (405). Depois da refatoração, repete as mesmas chamadas (as protegidas, com o token do admin de teste) e compara, e roda testes negativos (401, 403, 404 e 400).
 
@@ -114,7 +114,8 @@ Cada entrada tem **sinais de detecção** (o que procurar no código), exemplos 
 |---|---|
 | Na primeira execução do projeto 1, o handler genérico de erro (`@app.errorhandler(Exception)`) transformava rota inexistente e método não suportado em 500. A skill não percebeu porque só testava as rotas do mapa. | O exemplo PB-08 passou a devolver `HTTPException` intacta; o `mvc-guidelines.md` ganhou a regra "404/405 continuam com o status original"; a linha de base passou a incluir uma rota inexistente e um método não suportado. |
 | Corrigir endpoint perigoso muda o contrato da API e pode impedir quem avalia de reproduzir a validação. | O PB-14 e a seção 4 do `mvc-guidelines.md` fecham as mudanças permitidas: o SQL livre é removido e as rotas administrativas exigem autenticação com papel de admin. O seed cria as credenciais de teste e o README de cada projeto as documenta. |
-| Proteger só as rotas administrativas não basta: um `PUT /users/<id>` anônimo permite trocar a senha do admin. | Alterar senha, e-mail, papel ou situação de uma conta exige o próprio usuário ou um admin. |
+| Proteger só as rotas administrativas não basta: um `PUT /users/<id>` anônimo permite trocar a senha do admin. | Toda rota tem nível de acesso declarado e, na dúvida, exige login. Recursos de um usuário são do próprio ou do admin. |
+| Senha de teste com valor padrão continua sendo senha no código. | O seed lê as senhas do ambiente; sem elas, usa um valor aleatório. Os valores de teste ficam no README e no `.env.example`. |
 | A recomendação de um finding costuma ter várias partes, e é fácil cumprir só a principal. | A Fase 3 quebra cada recomendação em itens verificáveis, com regras explícitas: todo `DELETE` é de admin, tipo de senha inválido responde 400 e serviço sem credencial não abre conexão. Testes negativos confirmam. |
 | O template dizia que o relatório "é salvo em `reports/`", e a skill tentou criar a pasta durante a Fase 2 (somente leitura). | O template passou a dizer que a skill só imprime o relatório; quem salva o arquivo é o usuário. |
 | A lista de API deprecated do projeto 3 citava linhas com `.all()` e `filter_by()` como se fossem `Query.get()`. | Regra nova no AP-16 e no template: só entra a linha que contém a chamada exata. Na execução seguinte, as 16 linhas de `Query.get()` e as 22 de `utcnow()` foram conferidas uma a uma. |
@@ -212,9 +213,10 @@ No projeto 3, o `notification_service.py` nunca era chamado; a skill passou a us
 | Entry point claro | ✅ | ✅ | ✅ |
 | Aplicação inicia sem erros | ✅ | ✅ | ✅ |
 | Endpoints preservados respondem (protegidos, com token de admin) | ✅ | ✅ | ✅ |
-| Rotas de admin: 401 sem token, 403 com usuário comum | ✅ | ✅ | ✅ |
+| Rotas não públicas: 401 sem token, 403 sem permissão | ✅ | ✅ | ✅ |
+| Nenhuma senha no código | ✅ | ✅ | ✅ |
 | Nenhum CRITICAL ou HIGH remanescente | ✅ | ✅ | ✅ |
-| Bateria fora da skill | ✅ 45/45 | ✅ 21/21 | ✅ 49/49 |
+| Bateria fora da skill | ✅ 64/64 | ✅ 21/21 | ✅ 80/80 |
 
 ### Logs: aplicações rodando após a refatoração
 
@@ -223,6 +225,22 @@ Além da validação da própria skill, cada projeto passou por uma bateria de c
 **Projeto 1**
 
 ```
+ok   público GET /: 200 (esperado 200)
+ok   público GET /health: 200 (esperado 200)
+ok   público GET /produtos: 200 (esperado 200)
+ok   público GET /produtos/1: 200 (esperado 200)
+ok   público GET /produtos/busca?q=a: 200 (esperado 200)
+ok   sem token POST /produtos: 401 (esperado 401)
+ok   sem token PUT /produtos/1: 401 (esperado 401)
+ok   sem token DELETE /produtos/1: 401 (esperado 401)
+ok   sem token POST /pedidos: 401 (esperado 401)
+ok   sem token GET /pedidos: 401 (esperado 401)
+ok   sem token GET /pedidos/usuario/2: 401 (esperado 401)
+ok   sem token PUT /pedidos/1/status: 401 (esperado 401)
+ok   sem token GET /usuarios: 401 (esperado 401)
+ok   sem token GET /usuarios/1: 401 (esperado 401)
+ok   sem token GET /relatorios/vendas: 401 (esperado 401)
+ok   sem token POST /admin/reset-db: 401 (esperado 401)
 ok   login admin: 200 (esperado 200)
 ok   login cliente: 200 (esperado 200)
 ok   login com injeção SQL: 401 (esperado 401)
@@ -234,15 +252,22 @@ ok   reset falso: 401 (esperado 401)
 ok   relatório cliente: 403 (esperado 403)
 ok   reset cliente: 403 (esperado 403)
 ok   relatório admin: 200 (esperado 200)
-ok   GET /: 200 (esperado 200)
-ok   GET /health: 200 (esperado 200)
-ok   GET /produtos: 200 (esperado 200)
-ok   GET /produtos/1: 200 (esperado 200)
-ok   GET /produtos/busca?q=Mouse: 200 (esperado 200)
-ok   GET /usuarios: 200 (esperado 200)
-ok   GET /usuarios/1: 200 (esperado 200)
-ok   GET /pedidos: 200 (esperado 200)
-ok   GET /pedidos/usuario/2: 200 (esperado 200)
+ok   admin GET /usuarios: 200 (esperado 200)
+ok   admin GET /usuarios/1: 200 (esperado 200)
+ok   admin GET /pedidos: 200 (esperado 200)
+ok   admin GET /produtos: 200 (esperado 200)
+ok   admin GET /health: 200 (esperado 200)
+ok   cliente lista usuários: 403 (esperado 403)
+ok   cliente lista pedidos: 403 (esperado 403)
+ok   cliente vê outro perfil: 403 (esperado 403)
+ok   cliente vê o próprio perfil: 200 (esperado 200)
+ok   cliente vê pedidos de outro: 403 (esperado 403)
+ok   cliente vê os próprios pedidos: 200 (esperado 200)
+ok   cliente pede em nome de outro: 403 (esperado 403)
+ok   cliente pede para si: 201 (esperado 201)
+ok   cliente POST /produtos: 403 (esperado 403)
+ok   cliente PUT /produtos/1: 403 (esperado 403)
+ok   cliente PUT /pedidos/1/status: 403 (esperado 403)
 ok   usuário sem senha: 400 (esperado 400)
 ok   usuário com tipo admin: 201 (esperado 201)
 ok   login B: 200 (esperado 200)
@@ -290,6 +315,26 @@ ok   delete admin: 200 (esperado 200)
 **Projeto 3**
 
 ```
+ok   público GET /: 200 (esperado 200)
+ok   público GET /health: 200 (esperado 200)
+ok   público GET /categories: 200 (esperado 200)
+ok   sem token GET /tasks: 401 (esperado 401)
+ok   sem token GET /tasks/1: 401 (esperado 401)
+ok   sem token POST /tasks: 401 (esperado 401)
+ok   sem token PUT /tasks/1: 401 (esperado 401)
+ok   sem token DELETE /tasks/1: 401 (esperado 401)
+ok   sem token GET /tasks/search?q=a: 401 (esperado 401)
+ok   sem token GET /tasks/stats: 401 (esperado 401)
+ok   sem token GET /users: 401 (esperado 401)
+ok   sem token GET /users/1: 401 (esperado 401)
+ok   sem token GET /users/1/tasks: 401 (esperado 401)
+ok   sem token PUT /users/1: 401 (esperado 401)
+ok   sem token DELETE /users/1: 401 (esperado 401)
+ok   sem token POST /categories: 401 (esperado 401)
+ok   sem token PUT /categories/1: 401 (esperado 401)
+ok   sem token DELETE /categories/1: 401 (esperado 401)
+ok   sem token GET /reports/summary: 401 (esperado 401)
+ok   sem token GET /reports/user/1: 401 (esperado 401)
 ok   anônimo troca senha do admin: 401 (esperado 401)
 ok   user troca senha do admin: 403 (esperado 403)
 ok   anônimo rebaixa admin: 401 (esperado 401)
@@ -306,16 +351,30 @@ ok   delete user user: 403 (esperado 403)
 ok   reports/summary user: 403 (esperado 403)
 ok   reports/summary admin: 200 (esperado 200)
 ok   reports/user admin: 200 (esperado 200)
-ok   GET /: 200 (esperado 200)
-ok   GET /health: 200 (esperado 200)
-ok   GET /tasks: 200 (esperado 200)
-ok   GET /tasks/1: 200 (esperado 200)
-ok   GET /tasks/search?q=a: 200 (esperado 200)
-ok   GET /tasks/stats: 200 (esperado 200)
-ok   GET /users: 200 (esperado 200)
-ok   GET /users/1: 200 (esperado 200)
-ok   GET /users/1/tasks: 200 (esperado 200)
-ok   GET /categories: 200 (esperado 200)
+ok   admin GET /tasks: 200 (esperado 200)
+ok   admin GET /tasks/1: 200 (esperado 200)
+ok   admin GET /tasks/search?q=a: 200 (esperado 200)
+ok   admin GET /tasks/stats: 200 (esperado 200)
+ok   admin GET /users: 200 (esperado 200)
+ok   admin GET /users/1: 200 (esperado 200)
+ok   admin GET /users/1/tasks: 200 (esperado 200)
+ok   user só lista as próprias: [2] (esperado [2])
+ok   user só busca as próprias: [2] (esperado [2])
+ok   stats do user: 3 (esperado 3)
+ok   user vê task de outro: 403 (esperado 403)
+ok   user edita task de outro: 403 (esperado 403)
+ok   user vê outro usuário: 403 (esperado 403)
+ok   user vê tasks de outro: 403 (esperado 403)
+ok   user lista usuários: 403 (esperado 403)
+ok   user vê o próprio perfil: 200 (esperado 200)
+ok   user cria task: 201 (esperado 201)
+ok   dono da task criada: 2 (esperado 2)
+ok   user cria task para outro: 403 (esperado 403)
+ok   user passa a própria task a outro: 403 (esperado 403)
+ok   user edita a própria task: 200 (esperado 200)
+ok   user cria categoria: 403 (esperado 403)
+ok   user edita categoria: 403 (esperado 403)
+ok   prioridade texto: 400 (esperado 400)
 ok   task criar: 201 (esperado 201)
 ok   task atualizar: 200 (esperado 200)
 ok   task deletar anônimo: 401 (esperado 401)
@@ -333,12 +392,12 @@ ok   delete admin: 200 (esperado 200)
 
 **Mudanças de contrato** (correções de CRITICAL e HIGH):
 
-- **Nos três:** rotas administrativas e todo `DELETE` exigem token de admin (401 sem token, 403 para usuário comum); senha ausente ou que não é texto responde 400; há login com token assinado e com expiração.
-- **Projeto 1:** `POST /admin/query` foi removido (404); `senha` saiu das respostas de usuário; `secret_key`, `debug` e `db_path` saíram do `/health`; erro interno responde mensagem genérica; excluir produto que tem pedidos responde 400.
-- **Projeto 2:** `POST /api/login` é novo, assim como o usuário admin do seed; o checkout de um usuário existente confere a senha (401 se errada); a ordem do relatório financeiro passou a ser fixa; excluir usuário remove também matrículas e pagamentos.
-- **Projeto 3:** `password` saiu das respostas; o token falso `fake-jwt-token-<id>` deixou de existir; `PUT /users/<id>` exige o próprio usuário ou um admin, e só o admin muda papel e situação; os relatórios exigem admin; excluir categoria desvincula as tasks.
+- **Nos três:** só as rotas públicas respondem sem token (401); sem permissão, 403; senha ausente ou que não é texto responde 400; o login devolve token assinado e com expiração; nenhuma senha fica no código.
+- **Projeto 1:** `POST /admin/query` foi removido (404); escrita de catálogo, status de pedido e listagens de usuários e pedidos são de admin; perfil e pedidos são do próprio usuário ou do admin; `senha`, `secret_key`, `debug` e `db_path` saíram das respostas; excluir produto que tem pedidos responde 400.
+- **Projeto 2:** `POST /api/login` é novo, assim como o usuário admin do seed; o checkout de um usuário existente confere a senha; a ordem do relatório financeiro passou a ser fixa; excluir usuário remove também matrículas e pagamentos.
+- **Projeto 3:** `password` saiu das respostas; o token falso deixou de existir; cada usuário vê e altera só o próprio perfil e as próprias tasks; categorias, listagem de usuários e relatórios são de admin; excluir categoria desvincula as tasks.
 
-**Fora do escopo desta auditoria:** as demais rotas de escrita continuam anônimas como no original (por exemplo, criar e editar produto, mudar status de pedido, criar e editar task e categoria), e as listagens de usuários continuam públicas, sem senha. São os próximos itens para um ambiente real.
+O controle de acesso por nível e a retirada das senhas do seed foram ajustados manualmente depois da última execução da skill; as regras correspondentes foram incorporadas à skill, que não foi executada de novo.
 
 ### Comportamento da skill em stacks diferentes
 
@@ -356,7 +415,7 @@ ok   delete admin: 200 (esperado 200)
 - Python 3.12 ou superior (usado: 3.14) para os projetos 1 e 3.
 - Node.js 18 ou superior (usado: 22) para o projeto 2.
 
-Nenhuma variável de ambiente é obrigatória: sem `.env`, os três projetos sobem com valores padrão de desenvolvimento. O `.env.example` de cada projeto lista as variáveis aceitas.
+Nenhuma variável é obrigatória para subir os projetos. Para **entrar** nas contas de teste, defina `ADMIN_SEED_PASSWORD` e `USER_SEED_PASSWORD` antes do primeiro boot (no projeto 3, antes do `seed.py`). O `.env.example` de cada projeto lista as variáveis aceitas.
 
 ### Executar a skill
 
@@ -395,13 +454,19 @@ cd task-manager-api && pip install -r requirements.txt && python seed.py && pyth
 
 #### Credenciais de teste (somente desenvolvimento)
 
-| Projeto | Admin | Usuário comum | Login | Token na resposta |
-|---|---|---|---|---|
-| 1 | `admin@loja.com` / `admin123` | `joao@email.com` / `123456` | `POST /login` com `email` e `senha` | `dados.token` |
-| 2 | `admin@fullcycle.com.br` / `admin123` | `leonan@fullcycle.com.br` / `123` | `POST /api/login` com `eml` e `pwd` | `token` |
-| 3 | `joao@email.com` / `1234` | `maria@email.com` / `abcd` | `POST /login` com `email` e `password` | `token` |
+| Projeto | `ADMIN_SEED_PASSWORD` | `USER_SEED_PASSWORD` | Admin | Usuário comum | Login | Token na resposta |
+|---|---|---|---|---|---|---|
+| 1 | `admin123` | `123456` | `admin@loja.com` | `joao@email.com` | `POST /login` com `email` e `senha` | `dados.token` |
+| 2 | `admin123` | `123` | `admin@fullcycle.com.br` | `leonan@fullcycle.com.br` | `POST /api/login` com `eml` e `pwd` | `token` |
+| 3 | `1234` | `abcd` | `joao@email.com` | `maria@email.com` | `POST /login` com `email` e `password` | `token` |
 
-A senha do admin de teste pode ser trocada por `ADMIN_SEED_PASSWORD`. O token vai no cabeçalho `Authorization: Bearer <token>`.
+Exemplo no PowerShell (no bash, use `export`):
+
+```powershell
+$env:ADMIN_SEED_PASSWORD = "admin123"; $env:USER_SEED_PASSWORD = "123456"; python app.py
+```
+
+O token vai no cabeçalho `Authorization: Bearer <token>`. O nível de acesso de cada rota está no README de cada projeto.
 
 ```bash
 curl -i http://localhost:5000/relatorios/vendas        # projeto 1 sem token → 401

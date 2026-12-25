@@ -1,11 +1,12 @@
 import logging
 from datetime import datetime
 
-from flask import request, jsonify
+from flask import g, request, jsonify
 from sqlalchemy import func
 from sqlalchemy.orm import joinedload
 
 from database import db
+from middlewares.auth import check_self_or_admin
 from middlewares.error_handler import AppError
 from models.task import Task
 from models.user import User
@@ -33,6 +34,8 @@ def _validate_status(status):
 
 
 def _validate_priority(priority):
+    if not isinstance(priority, int):
+        raise AppError('Prioridade inválida')
     if priority < 1 or priority > 5:
         raise AppError('Prioridade deve ser entre 1 e 5')
 
@@ -48,8 +51,15 @@ def _serialize_tags(tags):
     return ','.join(tags) if isinstance(tags, list) else tags
 
 
+def _visible_tasks():
+    """Admin enxerga todas as tasks; os demais, só as próprias."""
+    if g.user.is_admin():
+        return Task.query
+    return Task.query.filter(Task.user_id == g.user.id)
+
+
 def get_tasks():
-    tasks = Task.query.options(joinedload(Task.user), joinedload(Task.category)).all()
+    tasks = _visible_tasks().options(joinedload(Task.user), joinedload(Task.category)).all()
     result = []
     for t in tasks:
         task_data = t.to_dict()
@@ -64,6 +74,7 @@ def get_task(task_id):
     task = db.session.get(Task, task_id)
     if not task:
         raise AppError('Task não encontrada', 404)
+    check_self_or_admin(task.user_id)
     return jsonify({**task.to_dict(), 'overdue': task.is_overdue()}), 200
 
 
@@ -82,6 +93,9 @@ def create_task():
     _validate_priority(priority)
 
     user_id = data.get('user_id')
+    if not g.user.is_admin():
+        user_id = user_id or g.user.id
+        check_self_or_admin(user_id)
     user = None
     if user_id:
         user = db.session.get(User, user_id)
@@ -122,6 +136,7 @@ def update_task(task_id):
     task = db.session.get(Task, task_id)
     if not task:
         raise AppError('Task não encontrada', 404)
+    check_self_or_admin(task.user_id)
 
     data = request.get_json()
     if not data:
@@ -146,6 +161,7 @@ def update_task(task_id):
         task.priority = data['priority']
 
     if 'user_id' in data:
+        check_self_or_admin(data['user_id'])
         if data['user_id'] and not db.session.get(User, data['user_id']):
             raise AppError('Usuário não encontrado', 404)
         task.user_id = data['user_id']
@@ -183,7 +199,7 @@ def search_tasks():
     priority = request.args.get('priority', '')
     user_id = request.args.get('user_id', '')
 
-    tasks = Task.query
+    tasks = _visible_tasks()
 
     if query:
         tasks = tasks.filter(
@@ -212,10 +228,13 @@ def search_tasks():
 
 
 def task_stats():
-    counts = dict(db.session.query(Task.status, func.count()).group_by(Task.status).all())
+    status_query = db.session.query(Task.status, func.count())
+    if not g.user.is_admin():
+        status_query = status_query.filter(Task.user_id == g.user.id)
+    counts = dict(status_query.group_by(Task.status).all())
     total = sum(counts.values())
 
-    overdue_count = sum(1 for t in Task.query.all() if t.is_overdue())
+    overdue_count = sum(1 for t in _visible_tasks().all() if t.is_overdue())
 
     stats = {
         'total': total,

@@ -14,19 +14,28 @@ A aplicação sobe em `http://localhost:5000`. O `seed.py` popula o banco SQLite
 
 ## Configuração
 
-Todas as variáveis são opcionais — sem nenhuma delas a aplicação sobe com o mesmo comportamento de desenvolvimento de sempre (porta 5000, SQLite local, CORS liberado, debug desligado). Veja `.env.example` para a lista completa (`SECRET_KEY`, `FLASK_DEBUG`, `HOST`, `PORT`, `DATABASE_URL`, `CORS_ORIGINS`, `TOKEN_MAX_AGE`, `EMAIL_*`, `ADMIN_SEED_PASSWORD`).
+Todas as variáveis são opcionais — sem nenhuma delas a aplicação sobe com o mesmo comportamento de desenvolvimento de sempre (porta 5000, SQLite local, CORS liberado, debug desligado). Veja `.env.example` para a lista completa (`SECRET_KEY`, `FLASK_DEBUG`, `HOST`, `PORT`, `DATABASE_URL`, `CORS_ORIGINS`, `TOKEN_MAX_AGE`, `EMAIL_*`, `ADMIN_SEED_PASSWORD`, `USER_SEED_PASSWORD`).
 
 ## Autenticação
 
 O login (`POST /login`) devolve um token assinado e com expiração (`TOKEN_MAX_AGE`, 24h por padrão). Envie-o nas rotas protegidas como `Authorization: Bearer <token>`.
 
-**Credenciais de teste (só para desenvolvimento, criadas pelo `seed.py`):**
+**Credenciais de teste (só para desenvolvimento).** Defina as senhas de teste **antes de rodar o `seed.py`**. Sem elas a aplicação sobe, mas as contas do seed recebem uma senha aleatória e ninguém consegue entrar.
+
+```powershell
+$env:ADMIN_SEED_PASSWORD = "1234"
+$env:USER_SEED_PASSWORD = "abcd"
+```
+
+```bash
+export ADMIN_SEED_PASSWORD=1234 USER_SEED_PASSWORD=abcd
+```
 
 | Papel | Email | Senha |
 |---|---|---|
-| admin | `joao@email.com` | `1234` (ou o valor de `ADMIN_SEED_PASSWORD`) |
-| user | `maria@email.com` | `abcd` |
-| manager | `pedro@email.com` | `pass` |
+| admin | `joao@email.com` | o valor de `ADMIN_SEED_PASSWORD` |
+| user | `maria@email.com` | o valor de `USER_SEED_PASSWORD` |
+| manager | `pedro@email.com` | o valor de `USER_SEED_PASSWORD` |
 
 Exemplo de login e chamada a uma rota de admin:
 
@@ -40,13 +49,15 @@ curl http://localhost:5000/reports/summary \
   -H "Authorization: Bearer <token recebido acima>"
 ```
 
-### Rotas protegidas
+### Nível de acesso das rotas
 
-- **Somente admin:** `DELETE /users/<id>`, `DELETE /tasks/<id>`, `DELETE /categories/<id>`, `GET /reports/summary`, `GET /reports/user/<id>`. Toda rota `DELETE` da API exige admin, sem exceção. Sem token → 401; com token de um usuário que não é admin → 403.
-- **Próprio usuário ou admin:** `PUT /users/<id>`. Sem token → 401; com token de outro usuário comum → 403. Os campos `role` e `active` só são alterados quando quem chama é admin; para os demais, o valor atual é mantido mesmo que o campo seja enviado.
-- **Papel na criação de usuário (`POST /users`):** o campo `role` só é aplicado quando quem chama é um admin autenticado; sem autenticação (ou autenticado como não-admin), o usuário criado é sempre `role: "user"`, mesmo que outro valor seja enviado no corpo.
+| Nível | Rotas |
+|---|---|
+| Público | `GET /`, `GET /health`, `POST /login`, `POST /users`, `GET /categories` |
+| Próprio usuário ou admin | `GET/PUT /users/<id>`, `GET /users/<id>/tasks`, `GET/POST /tasks`, `GET/PUT /tasks/<id>`, `GET /tasks/search`, `GET /tasks/stats` |
+| Admin | `GET /users`, `POST /categories`, `PUT /categories/<id>`, `GET /reports/summary`, `GET /reports/user/<id>` e todo `DELETE` |
 
-As demais rotas (leitura e criação/atualização de tasks e categories, leitura de usuários, etc.) continuam públicas, como no projeto original.
+Sem token → 401; sem permissão → 403. Nas rotas de task, quem não é admin vê, busca e conta só as próprias, e não cria nem repassa task em nome de outro. Os campos `role` e `active` só são alterados por admin.
 
 ### Notificação por e-mail
 

@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const express = require('express');
 const config = require('./config/settings');
 const { createDatabase, createSchema } = require('./database');
@@ -29,19 +30,22 @@ const createAdminRoutes = require('./views/adminRoutes');
 const logger = console;
 
 async function seed({ userModel, courseModel, enrollmentModel, paymentModel, authService }) {
+    // Sem a variável de ambiente a conta recebe uma senha aleatória que ninguém conhece.
+    const seedHash = (password) => authService.hashPassword(password || crypto.randomBytes(32).toString('hex'));
+
     const cleanArchitecture = await courseModel.create({ title: 'Clean Architecture', price: 997.0, active: 1 });
     await courseModel.create({ title: 'Docker', price: 497.0, active: 1 });
 
     const student = await userModel.create({
         name: 'Leonan',
         email: 'leonan@fullcycle.com.br',
-        passwordHash: authService.hashPassword('123'),
+        passwordHash: seedHash(config.userSeedPassword),
         role: 'user',
     });
     await userModel.create({
         name: 'Admin',
         email: 'admin@fullcycle.com.br',
-        passwordHash: authService.hashPassword(config.adminSeedPassword),
+        passwordHash: seedHash(config.adminSeedPassword),
         role: 'admin',
     });
 

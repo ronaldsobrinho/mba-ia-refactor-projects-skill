@@ -151,9 +151,9 @@ function verifyPassword(password, stored) {
 }
 // senha ausente é erro de validação (400) — nunca senha padrão
 ```
-Seeds passam a gravar o hash, para o login com as credenciais de exemplo continuar funcionando.
+Seeds passam a gravar o hash, com a senha lida do ambiente (ver `mvc-guidelines.md`, seção 4).
 
-**Nunca senha padrão.** Apague todo `senha or "..."`, `password || "..."` e parâmetro com valor padrão de senha. Onde a requisição cria ou autentica um usuário, senha ausente ou vazia responde 400 no formato de erro do projeto. Se o endpoint também atende um usuário já existente (ex.: checkout), a senha informada é conferida contra o hash antes de agir em nome dele (401 se não conferir).
+**Nunca senha padrão.** Apague todo `senha or "..."`, `password || "..."`, parâmetro com valor padrão de senha e literal de senha no seed ou na config. O seed lê a senha do ambiente e, sem ela, usa um valor aleatório. Onde a requisição cria ou autentica um usuário, senha ausente ou vazia responde 400 no formato de erro do projeto. Se o endpoint também atende um usuário já existente (ex.: checkout), a senha informada é conferida contra o hash antes de agir em nome dele (401 se não conferir).
 
 ## PB-05 — Remover dados sensíveis de respostas e logs
 
@@ -451,7 +451,7 @@ Três correções, sem exceção:
 
 Use só o que a stack já traz (`itsdangerous` vem com o Flask; `crypto` vem com o Node). O segredo de assinatura vem da config (`SECRET_KEY`; aleatório se ausente). Credenciais de teste e o contrato resultante: `mvc-guidelines.md`, seção 4.
 
-**Cobertura:** percorra o mapa de endpoints e marque cada rota como anônima, própria conta ou admin. Toda rota `DELETE` é de admin. Toda rota citada no `File`/`Description` do AP-06 tem marca e evidência. A tabela vai na saída da Fase 3.
+**Cobertura:** percorra o mapa de endpoints e marque cada rota como pública, própria (dono ou admin) ou admin, conforme a tabela de níveis de `mvc-guidelines.md`, seção 4. Toda rota `DELETE` é de admin. Toda rota citada no `File`/`Description` do AP-06 tem marca e evidência. A tabela vai na saída da Fase 3.
 
 **Antes (Python)**
 ```python

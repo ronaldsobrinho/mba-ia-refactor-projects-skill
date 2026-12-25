@@ -1,5 +1,6 @@
 """Script para popular o banco com dados iniciais"""
 import logging
+import secrets
 
 from app import app, db
 from database import utcnow
@@ -9,6 +10,11 @@ from models.category import Category
 from datetime import timedelta
 
 logger = logging.getLogger(__name__)
+
+def _seed_password(name):
+    # Sem a variável de ambiente a conta recebe uma senha aleatória que ninguém conhece.
+    return app.config[name] or secrets.token_urlsafe(32)
+
 
 def seed_data():
     with app.app_context():
@@ -21,21 +27,21 @@ def seed_data():
         u1 = User()
         u1.name = 'João Silva'
         u1.email = 'joao@email.com'
-        u1.set_password(app.config['ADMIN_SEED_PASSWORD'])
+        u1.set_password(_seed_password('ADMIN_SEED_PASSWORD'))
         u1.role = 'admin'
         db.session.add(u1)
 
         u2 = User()
         u2.name = 'Maria Santos'
         u2.email = 'maria@email.com'
-        u2.set_password('abcd')
+        u2.set_password(_seed_password('USER_SEED_PASSWORD'))
         u2.role = 'user'
         db.session.add(u2)
 
         u3 = User()
         u3.name = 'Pedro Oliveira'
         u3.email = 'pedro@email.com'
-        u3.set_password('pass')
+        u3.set_password(_seed_password('USER_SEED_PASSWORD'))
         u3.role = 'manager'
         db.session.add(u3)
 
