@@ -1,4 +1,5 @@
-from ..database import get_db
+from ..constants import STATUS_PENDENTE
+from ..database.connection import get_db
 
 _QUERY_PEDIDOS = """
     SELECT p.id AS pedido_id, p.usuario_id, p.status, p.total, p.criado_em,
@@ -14,13 +15,11 @@ _QUERY_PEDIDOS = """
 class ProdutoNaoEncontradoError(Exception):
     def __init__(self, produto_id):
         super().__init__(f"Produto {produto_id} não encontrado")
-        self.produto_id = produto_id
 
 
 class EstoqueInsuficienteError(Exception):
     def __init__(self, produto_nome):
         super().__init__(f"Estoque insuficiente para {produto_nome}")
-        self.produto_nome = produto_nome
 
 
 def _montar_pedidos(rows):
@@ -62,8 +61,8 @@ def criar(usuario_id, itens):
 
     with db:
         cursor = db.execute(
-            "INSERT INTO pedidos (usuario_id, status, total) VALUES (?, 'pendente', ?)",
-            (usuario_id, total),
+            "INSERT INTO pedidos (usuario_id, status, total) VALUES (?, ?, ?)",
+            (usuario_id, STATUS_PENDENTE, total),
         )
         pedido_id = cursor.lastrowid
 
@@ -74,7 +73,9 @@ def criar(usuario_id, itens):
             ).rowcount
             if atualizadas == 0:
                 produto = db.execute("SELECT nome FROM produtos WHERE id = ?", (item["produto_id"],)).fetchone()
-                raise EstoqueInsuficienteError(produto["nome"] if produto else str(item["produto_id"]))
+                if produto is None:
+                    raise ProdutoNaoEncontradoError(item["produto_id"])
+                raise EstoqueInsuficienteError(produto["nome"])
             db.execute(
                 "INSERT INTO itens_pedido (pedido_id, produto_id, quantidade, preco_unitario) VALUES (?, ?, ?, ?)",
                 (pedido_id, item["produto_id"], item["quantidade"], precos[item["produto_id"]]),
@@ -97,5 +98,6 @@ def listar_por_usuario(usuario_id):
 
 def atualizar_status(pedido_id, novo_status):
     db = get_db()
-    db.execute("UPDATE pedidos SET status = ? WHERE id = ?", (novo_status, pedido_id))
-    db.commit()
+    with db:
+        cursor = db.execute("UPDATE pedidos SET status = ? WHERE id = ?", (novo_status, pedido_id))
+    return cursor.rowcount > 0

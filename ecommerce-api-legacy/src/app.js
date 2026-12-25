@@ -1,7 +1,9 @@
-const crypto = require('crypto');
 const express = require('express');
 const config = require('./config/settings');
-const { createDatabase, createSchema } = require('./database');
+const logger = require('./config/logger');
+const { createDatabase } = require('./database/connection');
+const { createSchema } = require('./database/schema');
+const { seed } = require('./database/seed');
 
 const createUserModel = require('./models/userModel');
 const createCourseModel = require('./models/courseModel');
@@ -27,32 +29,6 @@ const createAuthRoutes = require('./views/authRoutes');
 const createCheckoutRoutes = require('./views/checkoutRoutes');
 const createAdminRoutes = require('./views/adminRoutes');
 
-const logger = console;
-
-async function seed({ userModel, courseModel, enrollmentModel, paymentModel, authService }) {
-    // Sem a variável de ambiente a conta recebe uma senha aleatória que ninguém conhece.
-    const seedHash = (password) => authService.hashPassword(password || crypto.randomBytes(32).toString('hex'));
-
-    const cleanArchitecture = await courseModel.create({ title: 'Clean Architecture', price: 997.0, active: 1 });
-    await courseModel.create({ title: 'Docker', price: 497.0, active: 1 });
-
-    const student = await userModel.create({
-        name: 'Leonan',
-        email: 'leonan@fullcycle.com.br',
-        passwordHash: seedHash(config.userSeedPassword),
-        role: 'user',
-    });
-    await userModel.create({
-        name: 'Admin',
-        email: 'admin@fullcycle.com.br',
-        passwordHash: seedHash(config.adminSeedPassword),
-        role: 'admin',
-    });
-
-    const enrollment = await enrollmentModel.create(student.id, cleanArchitecture.id);
-    await paymentModel.create(enrollment.id, cleanArchitecture.price, 'PAID');
-}
-
 async function bootstrap() {
     const db = createDatabase();
     await createSchema(db);
@@ -66,7 +42,7 @@ async function bootstrap() {
 
     const authService = createAuthService(config);
 
-    await seed({ userModel, courseModel, enrollmentModel, paymentModel, authService });
+    await seed({ config, authService, userModel, courseModel, enrollmentModel, paymentModel });
 
     const checkoutService = createCheckoutService({
         db, userModel, courseModel, enrollmentModel, paymentModel, auditLogModel, authService, logger,
@@ -75,7 +51,7 @@ async function bootstrap() {
     const userService = createUserService({ db, userModel, enrollmentModel, paymentModel });
 
     const authController = createAuthController({ userModel, authService });
-    const checkoutController = createCheckoutController({ checkoutService, authService });
+    const checkoutController = createCheckoutController({ checkoutService });
     const reportController = createReportController({ reportService });
     const userController = createUserController({ userService });
 
@@ -91,7 +67,7 @@ async function bootstrap() {
     app.use(errorHandler(logger));
 
     app.listen(config.port, () => {
-        logger.log(`Frankenstein LMS rodando na porta ${config.port}...`);
+        logger.info(`Frankenstein LMS rodando na porta ${config.port}...`);
     });
 }
 

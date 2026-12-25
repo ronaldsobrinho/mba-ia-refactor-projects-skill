@@ -1,12 +1,10 @@
 const { AppError } = require('../middlewares/errorHandler');
+const { parseLogin } = require('./validators');
 
 module.exports = function createAuthController({ userModel, authService }) {
     return {
         async login(req, res) {
-            const { eml: email, pwd: password } = req.body;
-            if (!email || !authService.isValidPasswordInput(password)) {
-                return res.status(400).send('Bad Request');
-            }
+            const { email, password } = parseLogin(req.body);
 
             const user = await userModel.findByEmail(email);
             if (!user || !authService.verifyPassword(password, user.pass)) {

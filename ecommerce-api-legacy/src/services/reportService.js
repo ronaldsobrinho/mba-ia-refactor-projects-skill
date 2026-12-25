@@ -1,3 +1,5 @@
+const { PAYMENT_STATUS } = require('../models/constants');
+
 module.exports = function createReportService({ reportModel }) {
     return {
         async getFinancialReport() {
@@ -12,7 +14,7 @@ module.exports = function createReportService({ reportModel }) {
                 const courseData = byCourse.get(row.course_id);
                 if (row.student_name) {
                     courseData.students.push({ student: row.student_name, paid: row.amount || 0 });
-                    if (row.status === 'PAID') courseData.revenue += row.amount;
+                    if (row.status === PAYMENT_STATUS.PAID) courseData.revenue += row.amount;
                 }
             }
 

@@ -2,7 +2,6 @@ from functools import wraps
 
 from flask import g, request
 
-from database import db
 from middlewares.error_handler import AppError
 from models.user import User
 from services.token_service import read_token
@@ -15,7 +14,10 @@ def get_current_user():
     user_id = read_token(token)
     if user_id is None:
         return None
-    return db.session.get(User, user_id)
+    user = User.find(user_id)
+    if user is None or not user.active:
+        return None
+    return user
 
 
 def _authenticate():

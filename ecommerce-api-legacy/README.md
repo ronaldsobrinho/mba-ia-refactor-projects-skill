@@ -20,13 +20,27 @@ Variáveis de ambiente (ver `.env.example`). Nenhuma é obrigatória para a apli
 | Variável | Uso | Default |
 |---|---|---|
 | `PORT` | Porta do servidor | `3000` |
-| `DB_USER`, `DB_PASS` | Credenciais do banco (não usadas pelo SQLite em memória, reservadas para outro ambiente) | vazio |
-| `PAYMENT_GATEWAY_KEY` | Chave do gateway de pagamento | vazio |
-| `SMTP_USER` | Usuário de envio de e-mail | vazio |
 | `SECRET_KEY` | Chave de assinatura dos tokens de autenticação | aleatória a cada boot |
 | `TOKEN_TTL_MS` | Validade do token em milissegundos | `3600000` (1h) |
 | `ADMIN_SEED_PASSWORD` | Senha do usuário admin de teste | nenhum (aleatória) |
 | `USER_SEED_PASSWORD` | Senha do usuário comum de teste | nenhum (aleatória) |
+
+## Validação de entrada
+
+Entrada inválida responde `400 Bad Request`, inclusive JSON malformado e corpo que não é objeto.
+
+| Rota | Campo | Formato |
+|---|---|---|
+| `POST /api/login` | `eml` | texto em formato de e-mail |
+| | `pwd` | texto não vazio |
+| `POST /api/checkout` | `usr` | texto não vazio |
+| | `eml` | texto em formato de e-mail |
+| | `pwd` | texto; obrigatório para usuário novo |
+| | `c_id` | número inteiro positivo (não aceita texto) |
+| | `card` | texto com 13 a 19 dígitos, sem espaços |
+| `DELETE /api/users/:id` | `:id` | número inteiro positivo, só com dígitos decimais |
+
+Um checkout recusado ou inválido não grava nada, nem o usuário.
 
 ## Autenticação e credenciais de teste
 

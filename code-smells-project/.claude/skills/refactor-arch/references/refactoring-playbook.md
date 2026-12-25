@@ -101,7 +101,9 @@ class AppManager {
 ```
 **Depois (Node)**
 ```js
-// src/database.js        → createDatabase(): conexão + schema + seed
+// src/database/connection.js → abre a conexão e expõe run/get/all/transaction (PB-10)
+// src/database/schema.js     → createSchema(db): CREATE TABLE
+// src/database/seed.js       → seed(db): dados iniciais
 // src/models/courseModel.js
 class CourseModel { constructor(db) { this.db = db; }
   findActiveById(id) { return this.db.get('SELECT * FROM courses WHERE id = ? AND active = 1', [id]); } }
@@ -116,7 +118,7 @@ router.post('/api/checkout', asyncHandler(checkout(checkoutService)));
 // src/app.js → monta db, models, services, controllers e rotas
 ```
 **Antes (Python)** — `models.py` com produtos, usuários, pedidos e relatório (~300 linhas) e `app.py` com rotas + SQL.
-**Depois (Python)** — `src/models/produto_model.py`, `usuario_model.py`, `pedido_model.py`, `relatorio_model.py`; `src/controllers/<recurso>_controller.py`; `src/views/<recurso>_routes.py` (um Blueprint por recurso); `src/app.py` registra tudo.
+**Depois (Python)** — `src/database/connection.py`, `schema.py` e `seed.py` (três módulos, mesmo que o original tivesse tudo numa função `get_db`); `src/models/produto_model.py`, `usuario_model.py`, `pedido_model.py`, `relatorio_model.py`; `src/controllers/<recurso>_controller.py`; `src/views/<recurso>_routes.py` (um Blueprint por recurso); `src/app.py` registra tudo.
 
 ## PB-04 — Hash de senha forte
 
@@ -211,6 +213,32 @@ Ligar um serviço que estava sem uso (e-mail, notificação, pagamento) não pod
 
 Duplicações (AP-13) são resolvidas pelo mesmo movimento: a regra passa a existir uma vez e todos os pontos a chamam.
 
+**O controller não toca em dados.** Nada de `Model.query`, `db.session`, SQL ou conexão nele; cálculos, estatísticas e agregações ficam em model (sobre os dados de uma entidade) ou service (caso de uso, vários models).
+```python
+# ruim: controller consulta e calcula
+def task_stats():
+    total = Task.query.count()
+    done = db.session.query(Task).filter_by(status="done").count()
+    return jsonify({"total": total, "completion_rate": round(done / total * 100, 2)})
+
+# bom: controller só orquestra
+def task_stats():
+    return jsonify(task_service.stats(g.current_user)), 200
+```
+**"Criação/atualização" são dois fluxos.** Se a recomendação manda ligar um serviço nos dois, chame-o nos dois — inclusive quando a atualização reatribui o registro a outro usuário:
+```python
+def create_task(data):
+    task = task_model.insert(data)
+    if task.user_id:
+        notifier.task_assigned(task)
+
+def update_task(task, data):
+    previous_user_id = task.user_id
+    task_model.apply(task, data)
+    if task.user_id and task.user_id != previous_user_id:
+        notifier.task_assigned(task)
+```
+
 ## PB-07 — Injeção de dependência e conexão por requisição
 
 **Antes (Python)**
@@ -296,7 +324,13 @@ module.exports = (logger) => (err, req, res, next) => {
 };
 const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 ```
-CORS: trocar `CORS(app)` por origens vindas da config (`CORS(app, origins=settings.CORS_ORIGINS)`), mantendo `*` só se for o comportamento exigido e estiver explícito na config. Mantenha o formato de mensagem de erro que o projeto já usava (`{"erro": ...}`, `{"error": ...}` ou texto).
+CORS: trocar `CORS(app)`/`cors()` por origens vindas da config, com padrão restrito a origens locais de desenvolvimento. **Nunca `*` como padrão**, mesmo que o original liberasse tudo (quem precisar define a variável de ambiente).
+```python
+DEFAULT_CORS_ORIGINS = "http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173"
+CORS_ORIGINS = [o.strip() for o in os.environ.get("CORS_ORIGINS", DEFAULT_CORS_ORIGINS).split(",") if o.strip()]
+CORS(app, origins=settings.CORS_ORIGINS)
+```
+Corpo malformado em Express: `express.json()` chama o error handler com `err.type === 'entity.parse.failed'`; responda 400 no formato do projeto. Mantenha o formato de mensagem de erro que o projeto já usava (`{"erro": ...}`, `{"error": ...}` ou texto).
 
 ## PB-09 — Eliminar N+1 com JOIN / eager loading / GROUP BY
 
@@ -346,14 +380,39 @@ with db:  # commit no fim, rollback automático em exceção
             raise AppError("Estoque insuficiente")
         db.execute("INSERT INTO itens_pedido (...) VALUES (?, ?, ?, ?)", (...))
 ```
-**Depois (Node)**
+**Depois (Node)** — numa conexão **compartilhada**, `BEGIN` solto quebra: a segunda requisição falha com "cannot start a transaction within a transaction", e escritas avulsas intercaladas entram na transação alheia (e somem no rollback dela). Serialize tudo o que usa a conexão numa fila (ou use uma conexão por transação):
 ```js
-async function inTransaction(db, work) {
-  await db.run('BEGIN');
-  try { const result = await work(); await db.run('COMMIT'); return result; }
-  catch (err) { await db.run('ROLLBACK'); throw err; }
+// database/connection.js — raw = { run, get, all } com Promise sobre a conexão única
+function createDatabase(raw) {
+  let queue = Promise.resolve();
+  const enqueue = (work) => {
+    const result = queue.then(work);
+    queue = result.catch(() => {});            // libera a fila também em erro
+    return result;
+  };
+  return {
+    // leituras e escritas avulsas também passam pela fila: nunca caem dentro de uma transação aberta
+    run: (sql, params) => enqueue(() => raw.run(sql, params)),
+    get: (sql, params) => enqueue(() => raw.get(sql, params)),
+    all: (sql, params) => enqueue(() => raw.all(sql, params)),
+    transaction: (work) => enqueue(async () => {
+      await raw.run('BEGIN');
+      try { const result = await work(raw); await raw.run('COMMIT'); return result; }
+      catch (err) { await raw.run('ROLLBACK'); throw err; }
+    }),
+  };
 }
+
+// dentro de work() use SÓ o executor recebido (tx); chamar db.run/db.get ali trava a fila
+await db.transaction(async (tx) => {
+  const user = await userModel.findByEmail(email, tx) || await userModel.create(data, tx);
+  const enrollmentId = await enrollmentModel.create(user.id, courseId, tx);
+  await paymentModel.create(enrollmentId, amount, status, tx);
+});
 ```
+**A transação cobre todas as escritas do caso de uso**, inclusive a criação de um registro "auxiliar" (ex.: o usuário criado durante o checkout) e a auditoria. Decida o que pode recusar a operação (pagamento, estoque) antes de gravar, ou lance o erro dentro da transação para o rollback: operação recusada não deixa nenhum registro. Com ORM, é um único `commit` no fim do caso de uso (nenhum `commit` intermediário em model ou service) e `rollback` em exceção.
+
+**Prove com concorrência:** 10 requisições simultâneas no fluxo, nenhuma com 500.
 Exclusão de registro pai: apagar ou tratar os filhos na mesma transação (ou `ON DELETE CASCADE`), mantendo a mensagem de resposta original se ela fizer parte do contrato.
 
 ## PB-11 — Substituir API deprecated
@@ -406,7 +465,29 @@ def validate_task_payload(data, partial=False): ...   # um validador usado por c
 ```js
 const { usr: userName, eml: email, pwd: password, c_id: courseId, card: cardNumber } = req.body;  // nomes do contrato mantidos no corpo
 ```
-Remover imports, variáveis, constantes e funções sem uso; substituir `if x: return True else: return False` por `return x`; validar o corpo (`None`, tipo, faixa, formato) antes de usar e responder 400 em vez de 500.
+Remover imports, variáveis, constantes e funções sem uso (inclusive as que a própria refatoração criou ou deixou órfãs); trocar `print`/`console.log` usado como log por logger com nível; substituir `if x: return True else: return False` por `return x`.
+
+**Validar tipo, não só presença**, em criar, atualizar, login e checkout. Antes de qualquer `.get`, `len`, `in`, `strip` ou comparação:
+```python
+data = request.get_json(silent=True)          # JSON inválido vira None, não HTML de erro nem 500
+if not isinstance(data, dict):
+    raise AppError("Dados inválidos")
+
+def require_text(data, field):
+    value = data.get(field)
+    if not isinstance(value, str) or not value.strip():
+        raise AppError(f"Campo inválido: {field}")
+    return value
+
+is_int = lambda v: isinstance(v, int) and not isinstance(v, bool)   # True não é número
+# lista: isinstance(v, list) e cada item com o tipo esperado; booleano: isinstance(v, bool)
+```
+```js
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isText = (v) => typeof v === 'string' && v.trim() !== '';
+if (!isObject(req.body) || !isText(req.body.eml) || !isText(req.body.card)) throw new AppError('Bad Request', 400);
+```
+Número, objeto, lista ou `null` onde se espera texto → 400, também em campo opcional que veio no corpo; `null` só é aceito onde o contrato original o usa para limpar um campo anulável (ex.: remover data ou vínculo). Nunca converta em silêncio (`String(v)`, `str(v)`, `bool(v)`) nem deixe o banco aceitar o tipo errado.
 
 ## PB-13 — Callbacks → async/await
 
@@ -446,7 +527,7 @@ const rows = await all(`
 Três correções, sem exceção:
 
 1. **Execução livre** (SQL, comando ou `eval` recebido do cliente): apague rota, controller e função de model. Não há versão "segura" de SQL livre.
-2. **Ação administrativa** (reset, exclusão de usuário, relatório financeiro, gestão de papéis): proteja com autenticação **e** papel de admin, num middleware único. O papel é lido do banco a partir do id do token, nunca de dado enviado pelo cliente.
+2. **Ação administrativa** (reset, exclusão de usuário, relatório financeiro, gestão de papéis): proteja com autenticação **e** papel de admin, num middleware único. O papel é lido do banco a partir do id do token, nunca de dado enviado pelo cliente. Quando o usuário tem campo de ativo, o middleware (o mesmo para login comum e admin) **recusa conta inativa** com 401: token emitido antes da desativação deixa de valer.
 3. **Alteração de conta** (`PUT`/`PATCH` de usuário: senha, e-mail, papel, ativo): exija o próprio usuário ou um admin. Papel e ativo só mudam por admin; para os demais o valor atual é mantido, nunca rebaixado nem sobrescrito. Teste: anônimo trocando a senha do admin → 401; usuário comum → 403.
 
 Use só o que a stack já traz (`itsdangerous` vem com o Flask; `crypto` vem com o Node). O segredo de assinatura vem da config (`SECRET_KEY`; aleatório se ausente). Credenciais de teste e o contrato resultante: `mvc-guidelines.md`, seção 4.
@@ -489,7 +570,7 @@ def require_admin(view):
         scheme, _, token = request.headers.get("Authorization", "").partition(" ")
         usuario_id = ler_token(token) if scheme == "Bearer" and token else None
         usuario = usuario_model.buscar_por_id(usuario_id) if usuario_id else None
-        if usuario is None:
+        if usuario is None or not usuario["ativo"]:   # a checagem de ativo existe quando o modelo tem o campo
             raise AppError("Autenticação obrigatória", 401)
         if usuario["tipo"] != "admin":
             raise AppError("Acesso restrito a administradores", 403)
@@ -526,7 +607,7 @@ module.exports = ({ tokenService, userModel }) => asyncHandler(async (req, res, 
   const [scheme, token] = (req.headers.authorization || '').split(' ');
   const id = scheme === 'Bearer' ? tokenService.read(token) : null;
   const user = id ? await userModel.findById(id) : null;
-  if (!user) throw new AppError('Autenticação obrigatória', 401);
+  if (!user || user.active === 0) throw new AppError('Autenticação obrigatória', 401);   // ativo: quando o campo existe
   if (user.role !== 'admin') throw new AppError('Acesso restrito a administradores', 403);
   next();
 });

@@ -13,9 +13,13 @@ python app.py
 A aplicação sobe em `http://localhost:5000`. O banco SQLite (`loja.db`) é criado automaticamente no
 primeiro boot, já com produtos e usuários de exemplo (senhas gravadas com hash).
 
-Variáveis de ambiente opcionais (ver `.env.example`): `SECRET_KEY`, `FLASK_DEBUG`, `HOST`, `PORT`,
-`DB_PATH`, `CORS_ORIGINS`, `TOKEN_MAX_AGE_SECONDS`, `ADMIN_SEED_PASSWORD`, `USER_SEED_PASSWORD`. Nenhuma é
-obrigatória para subir a aplicação.
+Variáveis de ambiente opcionais (ver `.env.example`): `SECRET_KEY`, `FLASK_DEBUG`, `APP_ENV`, `LOG_LEVEL`,
+`HOST`, `PORT`, `DB_PATH`, `CORS_ORIGINS`, `TOKEN_MAX_AGE_SECONDS`, `ADMIN_SEED_PASSWORD`,
+`USER_SEED_PASSWORD`. Nenhuma é obrigatória para subir a aplicação.
+
+- `APP_ENV` é o valor de `ambiente` em `/health` (padrão `producao`).
+- `CORS_ORIGINS` é uma lista separada por vírgula. O padrão libera só as origens locais de desenvolvimento
+  (`localhost` e `127.0.0.1`, portas 3000 e 5173).
 
 ## Credenciais de teste (só desenvolvimento)
 
@@ -61,6 +65,20 @@ Toda rota exige token, salvo as públicas.
    ```
 
 Sem token → `401`. Sem permissão para a rota ou o recurso → `403`.
+
+## Validação de entrada
+
+Entrada com tipo errado, corpo que não é objeto JSON ou número fora da faixa responde `400`.
+
+- `nome`, `descricao`, `email` e `senha` precisam ser texto; o cadastro exige e-mail no formato `a@b.c`.
+- `preco` é um número finito e `estoque`, `quantidade`, `produto_id` e `usuario_id` são inteiros
+  (número enviado como texto, como `"12.5"`, responde `400`). Os filtros `preco_min` e `preco_max` da busca
+  continuam vindo pela query string.
+- `POST /usuarios` com um e-mail já cadastrado responde `400` (`{"erro": "Email já cadastrado"}`). A comparação
+  é exata, como no login.
+- `GET /produtos/busca` aceita `q` com até 1000 caracteres; acima disso responde `400`.
+- `POST /pedidos` para um usuário inexistente responde `400`.
+- `PUT /pedidos/<id>/status` de um pedido inexistente responde `404`.
 
 ## O que mudou na auditoria de segurança
 

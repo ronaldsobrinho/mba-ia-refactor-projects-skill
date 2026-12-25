@@ -1,26 +1,22 @@
 const crypto = require('crypto');
 
+const SALT_BYTES = 16;
+const KEY_LENGTH = 64;
+
 module.exports = function createAuthService(config) {
+    const deriveKey = (password, salt) => crypto.scryptSync(password, salt, KEY_LENGTH);
+
     function hashPassword(password) {
-        const salt = crypto.randomBytes(16).toString('hex');
-        const derived = crypto.scryptSync(password, salt, 64).toString('hex');
-        return `${salt}:${derived}`;
+        const salt = crypto.randomBytes(SALT_BYTES).toString('hex');
+        return `${salt}:${deriveKey(password, salt).toString('hex')}`;
     }
 
     function verifyPassword(password, stored) {
         if (!password || !stored) return false;
         const [salt, hash] = stored.split(':');
-        const derived = crypto.scryptSync(password, salt, 64);
+        const derived = deriveKey(password, salt);
         const expected = Buffer.from(hash, 'hex');
         return expected.length === derived.length && crypto.timingSafeEqual(expected, derived);
-    }
-
-    function isValidPasswordInput(password) {
-        return typeof password === 'string' && password.length > 0;
-    }
-
-    function isWellTypedPasswordInput(password) {
-        return password === undefined || typeof password === 'string';
     }
 
     function sign(payload) {
@@ -48,7 +44,5 @@ module.exports = function createAuthService(config) {
         }
     }
 
-    return {
-        hashPassword, verifyPassword, issueToken, readToken, isValidPasswordInput, isWellTypedPasswordInput,
-    };
+    return { hashPassword, verifyPassword, issueToken, readToken };
 };

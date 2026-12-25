@@ -7,11 +7,11 @@ O relatório é impresso **exatamente** neste formato, em texto, na conversa. El
 1. **Ordem:** findings ordenados por severidade — todos os CRITICAL, depois HIGH, MEDIUM e LOW. Dentro da mesma severidade, pela ordem do catálogo (AP-01, AP-02, …).
 2. **Localização exata:** cada finding tem `File:` com `caminho/relativo:linha` ou `caminho:inicio-fim`. Vários trechos do mesmo problema vão na mesma linha, separados por vírgula (`models.py:28, 47-50, 92`). Nunca "vários arquivos" ou linha aproximada — confira lendo o arquivo.
 3. **Um finding por problema, não por ocorrência:** ocorrências do mesmo anti-pattern com a mesma correção ficam juntas.
-4. **Mínimo:** 5 findings, com pelo menos 1 CRITICAL ou HIGH. Se não chegar a isso, a auditoria foi superficial — releia os arquivos com o catálogo.
+4. **Mínimo, só para código ainda não refatorado:** 5 findings, com pelo menos 1 CRITICAL ou HIGH; se não chegar a isso, a auditoria foi superficial — releia os arquivos com o catálogo. Em projeto **já refatorado** (MVC / em camadas) não há mínimo: relate só o que existe, sem inventar finding nem inflar severidade. A severidade é sempre a do catálogo. Zero findings é resultado válido: o Summary fica zerado, a seção Findings diz `Nenhum finding.` e a última linha é `Phase 2 complete. No findings — nothing to refactor.`
 5. **Summary** confere com a contagem real dos findings; **Total** = soma do Summary.
 6. **Deprecated APIs:** a seção existe sempre; lista os usos encontrados (com o equivalente moderno) ou diz `Nenhum uso de API deprecated encontrado para <stack e versões>`. Cada linha listada contém a chamada deprecated exata — confira lendo a linha; consulta que não usa a API (ex.: `.all()`, `filter_by()` no lugar de `.get()`) não entra.
 7. Descrição, impacto e recomendação em português, objetivos, sem repetir o título.
-8. A última linha é a pergunta de confirmação. Depois dela, **pare** e espere a resposta do usuário.
+8. Havendo findings, a última linha é a pergunta de confirmação. Depois dela, **pare** e espere a resposta do usuário.
 
 ## Formato
 

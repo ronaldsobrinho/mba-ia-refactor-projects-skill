@@ -1,14 +1,9 @@
-const { AppError } = require('../middlewares/errorHandler');
+const { parseUserId } = require('./validators');
 
 module.exports = function createUserController({ userService }) {
     return {
         async deleteUser(req, res) {
-            const id = Number(req.params.id);
-            if (!Number.isInteger(id) || id <= 0) {
-                throw new AppError('Bad Request', 400);
-            }
-
-            await userService.deleteUser(id);
+            await userService.deleteUser(parseUserId(req.params.id));
             res.status(200).send('Usuário deletado e matrículas/pagamentos relacionados removidos.');
         },
     };

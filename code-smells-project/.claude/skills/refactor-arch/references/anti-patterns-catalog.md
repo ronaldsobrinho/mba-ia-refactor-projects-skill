@@ -58,6 +58,7 @@ Regra de desempate: se o mesmo trecho cabe em dois anti-patterns, registre ambos
 ### AP-03 — God Class / God File
 **Sinais:** um arquivo ou classe que reúne **três ou mais** destas responsabilidades: conexão/schema do banco, seed, definição de rotas, regra de negócio, formatação de resposta, integração externa (pagamento, e-mail). Também: um único módulo de "models" com funções de vários domínios (produtos, usuários, pedidos, relatórios) acima de ~250 linhas. Nomes como `AppManager`, `Manager`, `Utils` gigantes, `helpers` com regra de domínio.
 - Reporte o intervalo de linhas da classe/arquivo inteiro e liste as responsabilidades com suas linhas.
+- **Resíduo em projeto já refatorado** (registre como **MEDIUM**, não CRITICAL): um módulo de banco que ainda junta conexão, criação de schema e seed, ou seed escrito no entry point. Os três devem ser módulos distintos (PB-03).
 
 ### AP-04 — Armazenamento inseguro de senha
 **Sinais:** senha gravada ou comparada em texto puro (`WHERE senha = ?`, `pass = req.body.pwd`); hash rápido/sem salt (`md5`, `sha1`, `sha256` simples); "hash" caseiro (base64, loops, substring); senha padrão quando ausente (`p || "123456"`); seeds com senhas em claro.
@@ -66,14 +67,14 @@ Regra de desempate: se o mesmo trecho cabe em dois anti-patterns, registre ambos
 **Sinais:** campo `senha`/`password`/hash em `to_dict()`/serialização devolvida pela API; segredo de configuração devolvido em endpoint (ex.: `/health` com `secret_key`); log com cartão, senha, token ou chave (`console.log(\`cartão ${cc}\`)`); stack trace ou `str(e)` do banco na resposta ao cliente (registre também AP-15).
 
 ### AP-06 — Endpoint perigoso sem autenticação
-**Sinais:** rota que executa SQL/comando recebido do cliente (`/admin/query`, `eval`, `exec`), apaga ou reseta dados em massa (`/admin/reset-db`), exclui usuários, ou expõe relatórios financeiros/administrativos — sem verificação de identidade ou papel. Também: login que devolve token falso (`'fake-jwt-token-' + id`) e campo de papel (`role`, `tipo`, `is_admin`) aceito do corpo da requisição na criação/edição de usuário (escalada de privilégio).
+**Sinais:** rota que executa SQL/comando recebido do cliente (`/admin/query`, `eval`, `exec`), apaga ou reseta dados em massa (`/admin/reset-db`), exclui usuários, ou expõe relatórios financeiros/administrativos — sem verificação de identidade ou papel. Também: o middleware de autenticação não confere o campo de ativo quando o usuário tem um, e o token emitido antes da desativação continua valendo. Também: login que devolve token falso (`'fake-jwt-token-' + id`) e campo de papel (`role`, `tipo`, `is_admin`) aceito do corpo da requisição na criação/edição de usuário (escalada de privilégio).
 
 ---
 
 ## HIGH
 
 ### AP-07 — Regra de negócio no controller/rota (Fat Controller)
-**Sinais:** handler HTTP que, além de ler a requisição e devolver a resposta, faz: validações de domínio (faixas de preço, estados válidos), cálculos (descontos, totais, estatísticas, atraso), decisões de negócio (aprovar pagamento por prefixo de cartão), montagem manual de entidades campo a campo, disparo de notificações. Handler com mais de ~30 linhas é forte indício. Em projeto com pasta `services/`, serviço que existe e não é chamado pela rota também conta.
+**Sinais:** handler HTTP que, além de ler a requisição e devolver a resposta, faz: validações de domínio (faixas de preço, estados válidos), cálculos (descontos, totais, estatísticas, atraso), decisões de negócio (aprovar pagamento por prefixo de cartão), montagem manual de entidades campo a campo, disparo de notificações. Handler com mais de ~30 linhas é forte indício. Em projeto com pasta `services/`, serviço que existe e não é chamado pela rota também conta. Vale também para o **controller**: acesso a ORM, sessão ou conexão (`Model.query`, `db.session`, SQL), cálculos, estatísticas e agregações feitos nele; e serviço chamado em só um dos fluxos que o exigem (ex.: notificação na criação, mas não quando a atualização reatribui o registro).
 
 ### AP-08 — Estado global mutável / conexão global compartilhada
 **Sinais:** variável de módulo alterada em runtime (`global db_connection`, `let globalCache = {}`, `let totalRevenue = 0` exportados); conexão única criada sob demanda e reutilizada por todas as requisições (`check_same_thread=False`); cache em objeto global sem dono.
@@ -85,7 +86,7 @@ Regra de desempate: se o mesmo trecho cabe em dois anti-patterns, registre ambos
 **Sinais:** `debug=True` / `DEBUG = True` fixo, servidor em `0.0.0.0` com debugger (Werkzeug permite executar código pela página de erro), `NODE_ENV` ignorado, porta e ambiente fixos no código em vez de vir da configuração.
 
 ### AP-11 — Escrita em várias etapas sem transação / dados órfãos
-**Sinais:** sequência de `INSERT`/`UPDATE`/`DELETE` dependentes (pedido + itens + estoque; matrícula + pagamento + auditoria) sem `BEGIN/COMMIT/ROLLBACK` ou `session` única; verificação e baixa de estoque em comandos separados; exclusão de registro pai sem tratar filhos (ex.: apagar usuário e deixar matrículas/pagamentos).
+**Sinais:** sequência de `INSERT`/`UPDATE`/`DELETE` dependentes (pedido + itens + estoque; matrícula + pagamento + auditoria) sem `BEGIN/COMMIT/ROLLBACK` ou `session` única; verificação e baixa de estoque em comandos separados; exclusão de registro pai sem tratar filhos (ex.: apagar usuário e deixar matrículas/pagamentos). **Transação existente também conta** quando: `BEGIN` é aberto numa conexão única compartilhada sem serialização (requisições simultâneas falham com "cannot start a transaction within a transaction"); escritas avulsas na mesma conexão podem cair dentro da transação de outra requisição; ou uma escrita do caso de uso fica fora dela (ex.: usuário criado antes do `BEGIN`, que sobra quando o pagamento é recusado).
 
 ---
 
@@ -98,7 +99,7 @@ Regra de desempate: se o mesmo trecho cabe em dois anti-patterns, registre ambos
 **Sinais:** blocos iguais ou quase iguais em dois ou mais lugares (mapeamento linha→dicionário, validação de criar × atualizar, regra "está atrasada" reescrita em várias rotas); função utilitária ou método de modelo que já resolve e não é usado; listas de valores válidos repetidas.
 
 ### AP-14 — Validação de entrada ausente
-**Sinais:** campos do corpo usados sem checar presença, tipo e faixa (`dados.get(...)` com `dados` possivelmente `None`; comparação numérica com valor que pode ser string; `int(request.args[...])` sem tratamento); validação feita na criação e esquecida na atualização; formato (e-mail, cor, data) não verificado apesar de existir helper.
+**Sinais:** campos do corpo usados sem checar presença, tipo e faixa (`dados.get(...)` com `dados` possivelmente `None`; comparação numérica com valor que pode ser string; `int(request.args[...])` sem tratamento); validação feita na criação e esquecida na atualização; formato (e-mail, cor, data) não verificado apesar de existir helper. Procure campo a campo, em criar, atualizar, login e checkout: presença checada sem checar **tipo** (número, objeto, lista ou `null` onde se espera texto, inclusive e-mail e cartão), corpo que não é objeto, lista que não é lista, booleano inválido, JSON malformado — tudo o que hoje dá 500 ou é aceito.
 
 ### AP-15 — Tratamento de erro não centralizado / erro engolido
 **Sinais:** `try/except` repetido em cada handler; `except:` ou `except Exception` sem tipo; `catch` vazio; callback que ignora `err`; resposta com `str(e)`; ausência de handler global (`@app.errorhandler`, middleware de erro do Express `(err, req, res, next)`).
@@ -132,7 +133,7 @@ Se nenhum uso de API deprecated for encontrado, diga isso explicitamente no rela
 **Sinais:** três ou mais níveis de callbacks aninhados; contadores manuais (`pending--; if (pending === 0) res.json(...)`) para saber quando terminou; resultado cuja ordem varia entre execuções; `res` enviado de dentro de vários níveis.
 
 ### AP-18 — Middleware inadequado
-**Sinais:** `CORS(app)` / `cors()` liberando qualquer origem sem configuração; ausência de parser de corpo ou de handler de erro; autenticação feita dentro de cada rota em vez de middleware; middleware registrado depois das rotas que deveria proteger.
+**Sinais:** `CORS(app)` / `cors()` liberando qualquer origem sem configuração, ou `*` como valor **padrão** da configuração de origens; ausência de parser de corpo ou de handler de erro; autenticação feita dentro de cada rota em vez de middleware; middleware registrado depois das rotas que deveria proteger.
 
 ---
 

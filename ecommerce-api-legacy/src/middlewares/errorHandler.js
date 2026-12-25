@@ -10,7 +10,11 @@ function errorHandler(logger) {
         if (err instanceof AppError) {
             return res.status(err.status).send(err.message);
         }
-        logger.error(err);
+        // Erros do parser de corpo carregam o corpo bruto (senha, cartão): nunca logar.
+        if (err.status >= 400 && err.status < 500) {
+            return res.status(err.status).send('Bad Request');
+        }
+        logger.error(err.stack);
         res.status(500).send('Erro interno');
     };
 }

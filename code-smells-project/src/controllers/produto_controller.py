@@ -2,7 +2,14 @@ from flask import jsonify, request
 
 from ..middlewares.errors import AppError
 from ..models import produto_model
-from ..utils.validators import validar_produto
+from ..utils.validators import validar_filtro_preco, validar_produto, validar_termo_busca
+
+
+def _obter_produto(produto_id, payload=None):
+    produto = produto_model.buscar_por_id(produto_id)
+    if not produto:
+        raise AppError("Produto não encontrado", 404, payload)
+    return produto
 
 
 def listar():
@@ -11,9 +18,7 @@ def listar():
 
 
 def buscar(produto_id):
-    produto = produto_model.buscar_por_id(produto_id)
-    if not produto:
-        raise AppError("Produto não encontrado", 404, {"sucesso": False})
+    produto = _obter_produto(produto_id, {"sucesso": False})
     return jsonify({"dados": produto, "sucesso": True}), 200
 
 
@@ -25,8 +30,7 @@ def criar():
 
 
 def atualizar(produto_id):
-    if not produto_model.buscar_por_id(produto_id):
-        raise AppError("Produto não encontrado", 404)
+    _obter_produto(produto_id)
 
     dados = request.get_json(silent=True)
     produto = validar_produto(dados)
@@ -35,26 +39,20 @@ def atualizar(produto_id):
 
 
 def deletar(produto_id):
-    if not produto_model.buscar_por_id(produto_id):
-        raise AppError("Produto não encontrado", 404)
-    if produto_model.possui_itens_pedido(produto_id):
+    _obter_produto(produto_id)
+
+    if not produto_model.deletar_sem_pedidos(produto_id):
+        _obter_produto(produto_id)  # outra requisição pode ter removido o produto: 404
         raise AppError("Produto possui pedidos associados e não pode ser removido", 400)
 
-    produto_model.deletar(produto_id)
     return jsonify({"sucesso": True, "mensagem": "Produto deletado"}), 200
 
 
 def buscar_todos():
-    termo = request.args.get("q", "")
+    termo = validar_termo_busca(request.args.get("q", ""))
     categoria = request.args.get("categoria") or None
-    preco_min = request.args.get("preco_min")
-    preco_max = request.args.get("preco_max")
-
-    try:
-        preco_min = float(preco_min) if preco_min else None
-        preco_max = float(preco_max) if preco_max else None
-    except ValueError:
-        raise AppError("preco_min e preco_max devem ser numéricos")
+    preco_min = validar_filtro_preco(request.args.get("preco_min"))
+    preco_max = validar_filtro_preco(request.args.get("preco_max"))
 
     resultados = produto_model.buscar(termo, categoria, preco_min, preco_max)
     return jsonify({"dados": resultados, "total": len(resultados), "sucesso": True}), 200

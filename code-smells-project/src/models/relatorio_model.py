@@ -1,4 +1,5 @@
-from ..database import get_db
+from ..constants import STATUS_APROVADO, STATUS_CANCELADO, STATUS_PENDENTE
+from ..database.connection import get_db
 
 FAIXAS_DESCONTO = ((10000, 0.10), (5000, 0.05), (1000, 0.02))
 
@@ -27,8 +28,8 @@ def vendas():
         "faturamento_bruto": round(faturamento, 2),
         "desconto_aplicavel": round(desconto, 2),
         "faturamento_liquido": round(faturamento - desconto, 2),
-        "pedidos_pendentes": contagens_por_status.get("pendente", 0),
-        "pedidos_aprovados": contagens_por_status.get("aprovado", 0),
-        "pedidos_cancelados": contagens_por_status.get("cancelado", 0),
+        "pedidos_pendentes": contagens_por_status.get(STATUS_PENDENTE, 0),
+        "pedidos_aprovados": contagens_por_status.get(STATUS_APROVADO, 0),
+        "pedidos_cancelados": contagens_por_status.get(STATUS_CANCELADO, 0),
         "ticket_medio": round(faturamento / total_pedidos, 2) if total_pedidos > 0 else 0,
     }

@@ -1,4 +1,4 @@
-from ..database import get_db
+from ..database.connection import get_db
 
 CAMPOS = ("id", "nome", "descricao", "preco", "estoque", "categoria", "ativo", "criado_em")
 
@@ -38,16 +38,16 @@ def atualizar(produto_id, nome, descricao, preco, estoque, categoria):
     db.commit()
 
 
-def deletar(produto_id):
+def deletar_sem_pedidos(produto_id):
+    """Verificação e exclusão no mesmo comando, para nenhum pedido entrar entre as duas."""
     db = get_db()
-    db.execute("DELETE FROM produtos WHERE id = ?", (produto_id,))
-    db.commit()
-
-
-def possui_itens_pedido(produto_id):
-    db = get_db()
-    row = db.execute("SELECT 1 FROM itens_pedido WHERE produto_id = ? LIMIT 1", (produto_id,)).fetchone()
-    return row is not None
+    with db:
+        cursor = db.execute(
+            "DELETE FROM produtos WHERE id = ? "
+            "AND NOT EXISTS (SELECT 1 FROM itens_pedido WHERE produto_id = ?)",
+            (produto_id, produto_id),
+        )
+    return cursor.rowcount > 0
 
 
 def buscar(termo=None, categoria=None, preco_min=None, preco_max=None):

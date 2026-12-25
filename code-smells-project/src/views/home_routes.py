@@ -1,5 +1,7 @@
 from flask import Blueprint, jsonify
 
+from ..constants import VERSAO_API
+
 bp = Blueprint("home", __name__)
 
 
@@ -7,7 +9,7 @@ bp = Blueprint("home", __name__)
 def index():
     return jsonify({
         "mensagem": "Bem-vindo à API da Loja",
-        "versao": "1.0.0",
+        "versao": VERSAO_API,
         "endpoints": {
             "produtos": "/produtos",
             "usuarios": "/usuarios",

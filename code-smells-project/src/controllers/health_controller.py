@@ -1,5 +1,7 @@
 from flask import jsonify
 
+from ..config.settings import Settings
+from ..constants import VERSAO_API
 from ..models import health_model
 
 
@@ -8,6 +10,6 @@ def verificar():
         "status": "ok",
         "database": "connected",
         "counts": health_model.contagens(),
-        "versao": "1.0.0",
-        "ambiente": "producao",
+        "versao": VERSAO_API,
+        "ambiente": Settings.AMBIENTE,
     }), 200

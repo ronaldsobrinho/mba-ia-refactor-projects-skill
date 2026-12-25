@@ -1,11 +1,11 @@
 module.exports = function createUserModel(db) {
     return {
-        findByEmail(email) {
-            return db.get('SELECT * FROM users WHERE email = ?', [email]);
+        findByEmail(email, tx = db) {
+            return tx.get('SELECT * FROM users WHERE email = ?', [email]);
         },
 
-        findById(id) {
-            return db.get('SELECT * FROM users WHERE id = ?', [id]);
+        findById(id, tx = db) {
+            return tx.get('SELECT * FROM users WHERE id = ?', [id]);
         },
 
         async create({ name, email, passwordHash, role }, tx = db) {

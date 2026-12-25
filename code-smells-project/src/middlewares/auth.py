@@ -3,6 +3,7 @@ from functools import wraps
 from flask import g, request
 
 from .errors import AppError
+from ..constants import PAPEL_ADMIN
 from ..models import usuario_model
 from ..services import token_service
 
@@ -27,7 +28,7 @@ def _autenticar():
 
 def exigir_proprio_ou_admin_id(usuario_id):
     """Para rotas em que o dono do recurso só é conhecido dentro do controller."""
-    if g.usuario["tipo"] != "admin" and g.usuario["id"] != usuario_id:
+    if g.usuario["tipo"] != PAPEL_ADMIN and g.usuario["id"] != usuario_id:
         raise AppError("Acesso restrito ao próprio usuário ou a administradores", 403, {"sucesso": False})
 
 
@@ -53,7 +54,7 @@ def exigir_proprio_ou_admin(view):
 def exigir_admin(view):
     @wraps(view)
     def wrapper(*args, **kwargs):
-        if _autenticar()["tipo"] != "admin":
+        if _autenticar()["tipo"] != PAPEL_ADMIN:
             raise AppError("Acesso restrito a administradores", 403, {"sucesso": False})
         return view(*args, **kwargs)
 

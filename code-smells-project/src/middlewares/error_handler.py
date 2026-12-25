@@ -14,6 +14,11 @@ def registrar(app):
         corpo = {"erro": err.message, **err.payload}
         return jsonify(corpo), err.status
 
+    @app.errorhandler(OverflowError)
+    def _tratar_numero_fora_da_faixa(_err):
+        # ids da URL maiores que o inteiro do SQLite
+        return jsonify({"erro": "Número fora da faixa permitida"}), 400
+
     @app.errorhandler(Exception)
     def _tratar_erro_inesperado(err):
         if isinstance(err, HTTPException):

@@ -7,10 +7,10 @@ Padrão alvo para APIs backend, independente da linguagem. Em uma API REST a "Vi
 | Camada | Pasta | Responsabilidade | Proibido |
 |---|---|---|---|
 | **Config** | `config/` | Ler configuração do ambiente (variáveis de ambiente, `.env` se o projeto já usa `python-dotenv`/`dotenv`), com defaults seguros para desenvolvimento. Único lugar com porta, caminho do banco, flags e segredos. | Segredo literal no código. `DEBUG` ligado por padrão. |
-| **Models** | `models/` | Acesso a dados (queries parametrizadas ou ORM), definição das entidades/tabelas, regras intrínsecas ao dado (ex.: `is_overdue`, cálculo de total do pedido), serialização sem campos sensíveis (`to_dict` sem senha). | Ler `request`/`req`, montar resposta HTTP, imprimir, decidir status code. |
+| **Models** | `models/` | Acesso a dados (queries parametrizadas ou ORM), definição das entidades/tabelas, regras intrínsecas ao dado (ex.: `is_overdue`, cálculo de total do pedido), agregações e contagens sobre os dados, serialização sem campos sensíveis (`to_dict` sem senha). | Ler `request`/`req`, montar resposta HTTP, imprimir, decidir status code. |
 | **Views / Routes** | `views/` (ou `routes/` se o projeto já usa esse nome) | Ligar método + caminho a uma função de controller. Agrupar por recurso (Blueprint / `express.Router`). | Regra de negócio, SQL, validação, `try/except` por rota. |
-| **Controllers** | `controllers/` | Concentrar o fluxo de cada caso de uso: ler e validar a entrada, chamar models/services, escolher o status code e montar a resposta no formato original. | SQL, acesso direto à conexão, segredos, `print`. |
-| **Services** *(quando necessário)* | `services/` | Integrações externas (e-mail, pagamento, notificação) e casos de uso que envolvem vários models (checkout, relatórios agregados). Recebem dependências por parâmetro/construtor. | Ler `request`/`req`. |
+| **Controllers** | `controllers/` | Concentrar o fluxo de cada caso de uso: ler e validar a entrada, chamar models/services, escolher o status code e montar a resposta no formato original. | SQL, ORM (`Model.query`, `select`), sessão (`db.session`) ou conexão; cálculos, estatísticas e agregações; segredos; `print`. |
+| **Services** *(quando necessário)* | `services/` | Integrações externas (e-mail, pagamento, notificação) e casos de uso que envolvem vários models (checkout, relatórios e estatísticas agregadas, escritas em várias etapas). Recebem dependências por parâmetro/construtor. | Ler `request`/`req`. |
 | **Middlewares** | `middlewares/` | Tratamento de erro centralizado e CORS configurado. | Regra de negócio. |
 | **Entry point / composition root** | `app.py` / `src/app.js` (ou `server.js`) | Criar a aplicação, carregar config, inicializar o banco, registrar middlewares, rotas e error handlers, e subir o servidor. É o único lugar que "monta" as dependências. | Rotas definidas inline, regra de negócio. |
 
@@ -30,7 +30,11 @@ Regra de dependência: `views → controllers → services → models → banco`
     ├── config/
     │   ├── __init__.py
     │   └── settings.py
-    ├── database.py             # conexão por requisição / instância do ORM (sem estado global mutável)
+    ├── database/               # três módulos distintos, nunca juntos
+    │   ├── __init__.py
+    │   ├── connection.py       # conexão por requisição / instância do ORM (sem estado global mutável)
+    │   ├── schema.py           # criação de tabelas (com ORM, o schema são os models)
+    │   └── seed.py             # dados iniciais
     ├── models/
     │   ├── __init__.py
     │   └── <recurso>_model.py
@@ -56,7 +60,10 @@ Regra de dependência: `views → controllers → services → models → banco`
     ├── server.js               # sobe o servidor na porta da config (ou app.js faz os dois, se o projeto já era assim)
     ├── config/
     │   └── settings.js
-    ├── database.js             # conexão + schema + seed; expõe helpers que retornam Promise
+    ├── database/               # três módulos distintos, nunca juntos
+    │   ├── connection.js       # conexão, helpers com Promise e transaction() (PB-10)
+    │   ├── schema.js           # criação de tabelas
+    │   └── seed.js             # dados iniciais
     ├── models/
     │   └── <recurso>Model.js
     ├── controllers/
@@ -68,13 +75,17 @@ Regra de dependência: `views → controllers → services → models → banco`
         └── errorHandler.js
 ```
 
+Conexão, schema e seed são **três módulos distintos**. O código do seed também não fica no entry point: o composition root, no máximo, chama a função de seed. Em projeto que já tem o módulo do ORM e um script de seed separados, mantenha-os onde estão desde que cada responsabilidade tenha o seu módulo.
+
 Outras stacks seguem o mesmo desenho com a convenção de nomes da linguagem (ex.: `Controllers/`, `Models/`, `Program.cs` como composition root em .NET).
 
 ## 3. Adaptação ao nível de organização do projeto
 
 - **Monolito (poucos arquivos com tudo misturado):** criar a estrutura completa acima e mover cada responsabilidade para a sua camada; o arquivo antigo some ou vira o entry point fino.
-- **God Class:** quebrar por responsabilidade — schema/seed → `database`; cada grupo de rotas → `views/` + `controllers/`; regras de pagamento/checkout → `services/`; queries → `models/`.
+- **God Class:** quebrar por responsabilidade — conexão, schema e seed → um módulo para cada, em `database/`; cada grupo de rotas → `views/` + `controllers/`; regras de pagamento/checkout → `services/`; queries → `models/`.
 - **Camadas parciais (já tem `models/`, `routes/`, `services/`, `utils/`):** manter o que já está no lugar certo (ex.: models ORM), mover o que está no lugar errado (regra da rota → controller/service, validações duplicadas → um módulo único), passar a **usar** o que existe e estava morto (serviço, helper, método de model) e remover o que sobrar duplicado. Renomear `routes/` para `views/` é opcional; o importante é a rota ficar fina. Recursos misturados em um mesmo arquivo de rotas (ex.: categorias dentro de relatórios) vão para o seu próprio módulo.
+
+- **Já refatorado (MVC / em camadas):** não há reestruturação. Cada finding é corrigido no arquivo onde está; módulos novos só quando a correção pede (ex.: separar conexão, schema e seed; mover um cálculo do controller para um service).
 
 ## 4. Contrato: o que se preserva e o que a correção muda
 
@@ -120,16 +131,17 @@ A validação precisa ser reproduzível a partir de um clone limpo, sem configur
 
 - O seed cria (ou mantém) um usuário **admin** e um usuário comum de teste, com a senha gravada como hash.
 - A senha vem **só** de variável de ambiente (`ADMIN_SEED_PASSWORD`, `USER_SEED_PASSWORD`), sem valor padrão no código. Sem a variável, a conta recebe uma senha aleatória que ninguém conhece e a aplicação sobe normalmente.
-- Os valores de teste ficam no `.env.example` e no README.
+- Os valores de teste ficam no `.env.example` (regra na seção 5) e no README.
 - O `README.md` do projeto documenta e-mail e senha de teste, marcados como **só para desenvolvimento**, e mostra como obter o token e chamar uma rota protegida.
-- O valor de teste existe só na documentação: nenhum arquivo de código o contém.
+- O valor de teste existe só na documentação (README e `.env.example`): nenhum arquivo de código o contém.
 
 ## 5. Configuração
 
 - Segredos vêm de variáveis de ambiente. Se o segredo não estiver definido: gerar um valor aleatório na inicialização (chave de sessão) ou usar valor vazio (credencial de serviço externo) — nunca um literal. A ausência da variável não pode impedir a aplicação de subir nem um endpoint de responder.
 - Valores não secretos (porta, caminho do banco, nível de log) têm default igual ao comportamento original, para o projeto subir sem nenhuma configuração extra.
 - `DEBUG` desligado por padrão; liga só por variável de ambiente.
-- Se o projeto ganhar variáveis novas, criar/atualizar `.env.example` só com os nomes e valores de exemplo não secretos.
+- **Regra única do `.env.example`** (quando o projeto ganhar variáveis novas): segredos (chave de sessão, chaves de API, senhas de banco e de serviços) ficam **vazios**; os únicos valores sensíveis preenchidos são as senhas de teste do seed (`ADMIN_SEED_PASSWORD`, `USER_SEED_PASSWORD`), com o comentário de que são **só para desenvolvimento**; variáveis não secretas podem trazer o valor padrão.
+- CORS: o padrão é uma lista de origens **locais de desenvolvimento** (`localhost`/`127.0.0.1`), substituível por variável de ambiente. Nunca `*` como padrão. Projeto que não tinha CORS não precisa ganhar.
 
 ## 6. Tratamento de erro
 
@@ -142,7 +154,14 @@ A validação precisa ser reproduzível a partir de um clone limpo, sem configur
 
 - [ ] Estrutura de diretórios segue o padrão MVC (config, models, views/routes, controllers, middlewares).
 - [ ] Configuração extraída para módulo de config (sem segredo hardcoded, sem `DEBUG` fixo).
-- [ ] Models abstraem o acesso a dados (nenhum SQL fora de `models/` ou `database`).
+- [ ] Models abstraem o acesso a dados (nenhum SQL fora de `models/` ou `database/`).
+- [ ] Conexão, schema e seed em módulos distintos; nenhum seed no entry point.
+- [ ] Controllers sem acesso a ORM, sessão ou conexão e sem cálculos ou agregações.
+- [ ] Tipos errados e JSON inválido respondem 400 em criar, atualizar, login e checkout.
+- [ ] 10 requisições simultâneas em cada fluxo com transação, sem nenhum 500.
+- [ ] Token de conta desativada responde 401 (quando existe campo de ativo).
+- [ ] CORS sem `*` por padrão.
+- [ ] Sem funções ou constantes sem uso e sem `print`/`console.log` como log.
 - [ ] Views/Routes só fazem roteamento.
 - [ ] Controllers concentram o fluxo da aplicação.
 - [ ] Error handling centralizado.

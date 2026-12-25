@@ -1,6 +1,8 @@
 import os
 import secrets
 
+DEFAULT_CORS_ORIGINS = 'http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000,http://127.0.0.1:5173'
+
 
 class Settings:
     SECRET_KEY = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
@@ -11,7 +13,11 @@ class Settings:
     SQLALCHEMY_DATABASE_URI = os.environ.get('DATABASE_URL', 'sqlite:///tasks.db')
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
-    CORS_ORIGINS = os.environ.get('CORS_ORIGINS', '*')
+    CORS_ORIGINS = [
+        origin.strip()
+        for origin in os.environ.get('CORS_ORIGINS', DEFAULT_CORS_ORIGINS).split(',')
+        if origin.strip()
+    ]
 
     TOKEN_MAX_AGE = int(os.environ.get('TOKEN_MAX_AGE', str(60 * 60 * 24)))
 
