@@ -1,33 +1,43 @@
-const { AppError } = require('../errors/AppError');
-const { APPROVED_CARD_PREFIX, DEFAULT_SIGNUP_PASSWORD, PAYMENT_STATUS } = require('../utils/constants');
-const { hashPassword } = require('../utils/password');
+const { AppError } = require('../middlewares/errorHandler');
 
-function createCheckoutService({ courseModel, userModel, enrollmentModel, paymentModel, auditLogModel, runInTransaction }) {
+const APPROVED_CARD_PREFIX = '4';
+
+module.exports = function createCheckoutService({
+    db, userModel, courseModel, enrollmentModel, paymentModel, auditLogModel, authService, logger,
+}) {
     return {
-        async checkout({ username, email, password, courseId, cardNumber }) {
+        async checkout({ userName, email, password, courseId, cardNumber }) {
             const course = await courseModel.findActiveById(courseId);
             if (!course) throw new AppError('Curso não encontrado', 404);
 
-            let user = await userModel.findByEmail(email);
-            if (!user) {
-                const passwordHash = hashPassword(password || DEFAULT_SIGNUP_PASSWORD);
-                const userId = await userModel.create({ name: username, email, passwordHash });
-                user = { id: userId };
+            const existingUser = await userModel.findByEmail(email);
+            let userId;
+
+            if (existingUser) {
+                if (!authService.verifyPassword(password, existingUser.pass)) {
+                    throw new AppError('Senha inválida', 401);
+                }
+                userId = existingUser.id;
+            } else {
+                if (!password) throw new AppError('Senha obrigatória', 400);
+                const passwordHash = authService.hashPassword(password);
+                const created = await userModel.create({ name: userName, email, passwordHash, role: 'user' });
+                userId = created.id;
             }
 
-            const paymentStatus = cardNumber.startsWith(APPROVED_CARD_PREFIX) ? PAYMENT_STATUS.PAID : PAYMENT_STATUS.DENIED;
-            if (paymentStatus === PAYMENT_STATUS.DENIED) throw new AppError('Pagamento recusado', 400);
+            logger.info(`Processando pagamento do cartão final ${cardNumber.slice(-4)}`);
+            const status = cardNumber.startsWith(APPROVED_CARD_PREFIX) ? 'PAID' : 'DENIED';
+            if (status === 'DENIED') throw new AppError('Pagamento recusado', 400);
 
-            const enrollmentId = await runInTransaction(async () => {
-                const newEnrollmentId = await enrollmentModel.create({ userId: user.id, courseId });
-                await paymentModel.create({ enrollmentId: newEnrollmentId, amount: course.price, status: paymentStatus });
-                await auditLogModel.create(`Checkout curso ${courseId} por ${user.id}`);
-                return newEnrollmentId;
+            const enrollment = await db.transaction(async (tx) => {
+                const created = await enrollmentModel.create(userId, courseId, tx);
+                await paymentModel.create(created.id, course.price, status, tx);
+                await auditLogModel.create(`Checkout curso ${courseId} por ${userId}`, tx);
+                return created;
             });
 
-            return { enrollmentId };
+            logger.info(`Checkout concluído para usuario_id=${userId}, curso=${course.title}`);
+            return { enrollmentId: enrollment.id };
         },
     };
-}
-
-module.exports = { createCheckoutService };
+};

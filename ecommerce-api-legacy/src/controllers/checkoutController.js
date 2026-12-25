@@ -1,16 +1,16 @@
-const { AppError } = require('../errors/AppError');
+module.exports = function createCheckoutController({ checkoutService, authService }) {
+    return {
+        async checkout(req, res) {
+            const { usr: userName, eml: email, pwd: password, c_id: courseId, card: cardNumber } = req.body;
+            if (!userName || !email || !courseId || !cardNumber) {
+                return res.status(400).send('Bad Request');
+            }
+            if (!authService.isWellTypedPasswordInput(password)) {
+                return res.status(400).send('Bad Request');
+            }
 
-function createCheckoutController({ checkoutService }) {
-    return async function checkout(req, res) {
-        const { usr: username, eml: email, pwd: password, c_id: courseId, card: cardNumber } = req.body;
-
-        if (!username || !email || !courseId || !cardNumber) {
-            throw new AppError('Bad Request', 400);
-        }
-
-        const { enrollmentId } = await checkoutService.checkout({ username, email, password, courseId, cardNumber });
-        res.status(200).json({ msg: 'Sucesso', enrollment_id: enrollmentId });
+            const result = await checkoutService.checkout({ userName, email, password, courseId, cardNumber });
+            res.status(200).json({ msg: 'Sucesso', enrollment_id: result.enrollmentId });
+        },
     };
-}
-
-module.exports = { createCheckoutController };
+};

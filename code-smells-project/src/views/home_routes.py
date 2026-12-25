@@ -1,6 +1,19 @@
-from flask import Blueprint
+from flask import Blueprint, jsonify
 
-from src.controllers import home_controller
+bp = Blueprint("home", __name__)
 
-home_bp = Blueprint("home", __name__)
-home_bp.add_url_rule("/", view_func=home_controller.index, methods=["GET"])
+
+@bp.route("/")
+def index():
+    return jsonify({
+        "mensagem": "Bem-vindo à API da Loja",
+        "versao": "1.0.0",
+        "endpoints": {
+            "produtos": "/produtos",
+            "usuarios": "/usuarios",
+            "pedidos": "/pedidos",
+            "login": "/login",
+            "relatorios": "/relatorios/vendas",
+            "health": "/health",
+        },
+    })

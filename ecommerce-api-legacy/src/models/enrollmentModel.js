@@ -1,17 +1,19 @@
-function createEnrollmentModel(db) {
+module.exports = function createEnrollmentModel(db) {
     return {
-        async create({ userId, courseId }) {
-            const result = await db.run(
+        async create(userId, courseId, tx = db) {
+            const result = await tx.run(
                 'INSERT INTO enrollments (user_id, course_id) VALUES (?, ?)',
-                [userId, courseId],
+                [userId, courseId]
             );
-            return result.lastID;
+            return { id: result.lastID, userId, courseId };
         },
 
-        deleteByUserId(userId) {
-            return db.run('DELETE FROM enrollments WHERE user_id = ?', [userId]);
+        findIdsByUserId(userId, tx = db) {
+            return tx.all('SELECT id FROM enrollments WHERE user_id = ?', [userId]);
+        },
+
+        deleteByUserId(userId, tx = db) {
+            return tx.run('DELETE FROM enrollments WHERE user_id = ?', [userId]);
         },
     };
-}
-
-module.exports = { createEnrollmentModel };
+};

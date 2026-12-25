@@ -76,21 +76,42 @@ Outras stacks seguem o mesmo desenho com a convenção de nomes da linguagem (ex
 - **God Class:** quebrar por responsabilidade — schema/seed → `database`; cada grupo de rotas → `views/` + `controllers/`; regras de pagamento/checkout → `services/`; queries → `models/`.
 - **Camadas parciais (já tem `models/`, `routes/`, `services/`, `utils/`):** manter o que já está no lugar certo (ex.: models ORM), mover o que está no lugar errado (regra da rota → controller/service, validações duplicadas → um módulo único), passar a **usar** o que existe e estava morto (serviço, helper, método de model) e remover o que sobrar duplicado. Renomear `routes/` para `views/` é opcional; o importante é a rota ficar fina. Recursos misturados em um mesmo arquivo de rotas (ex.: categorias dentro de relatórios) vão para o seu próprio módulo.
 
-## 4. Contrato que não pode mudar
+## 4. Contrato: o que se preserva e o que a correção muda
 
-A refatoração muda a estrutura, não a API. Preserve:
+A refatoração muda a estrutura e **corrige as falhas**. O contrato original é preservado em tudo o que não for, ele mesmo, a falha. Segurança vence preservação: um finding CRITICAL ou HIGH nunca é mantido para não mudar o comportamento.
 
-1. **Mesmos endpoints:** método e caminho de todas as rotas mapeadas na Fase 1.
-2. **Mesmo formato de resposta:** nomes de campos, envelope (ex.: `{"dados": ..., "sucesso": true}`), tipos e status codes dos casos de sucesso e de erro de validação.
-3. **Mesmo comando de start e mesma porta padrão** (ex.: `python app.py` na 5000, `npm start` na 3000). Mude só o que o comando chama.
-4. **Mesmos dados iniciais (seed)** e o mesmo arquivo/tipo de banco.
+Preserve:
 
-Mudanças de contrato **permitidas**, porque são a correção de um finding — e que devem ser listadas na saída da Fase 3:
+1. **Métodos e caminhos** de todas as rotas mapeadas na Fase 1, exceto as que existem só para executar código ou SQL do cliente.
+2. **Formato de resposta:** nomes de campos, envelope (ex.: `{"dados": ..., "sucesso": true}`), tipos e status codes dos casos de sucesso e de erro de validação.
+3. **Mesmo comando de start e mesma porta padrão.** Mude só o que o comando chama.
+4. **Mesmos dados iniciais (seed)** e o mesmo arquivo/tipo de banco, acrescidos apenas do que a autenticação exige (coluna de papel, hash de senha, usuário admin de teste).
 
-- Remover campos sensíveis das respostas (senha, hash, segredo, caminho do banco).
-- Trocar 500 por 400 quando a entrada é inválida.
+Mudanças de contrato **obrigatórias** quando o finding existe, todas listadas na saída da Fase 3 e no README do projeto:
 
-**Não introduzir** nada que exija configuração ou credencial nova para um endpoint responder — autenticação, token, chave de API, papel de usuário. Isso muda o contrato e impede reproduzir a validação a partir de um clone limpo. Endpoint perigoso sem autenticação (AP-06) é reportado na Fase 2 com a recomendação; na Fase 3 ele só é movido para a sua camada (controller/model próprios, SQL parametrizado onde houver dado do cliente, transação nas escritas) mantendo o comportamento, e aparece na saída como finding remanescente com o motivo.
+| Finding | Mudança |
+|---|---|
+| Rota que executa SQL, comando ou código recebido do cliente | A rota é **removida** (passa a responder 404). Não se cria substituta genérica nem lista de comandos permitidos. |
+| Rota destrutiva, administrativa, de relatório financeiro ou de exclusão de usuário sem controle de acesso | Exige autenticação **com papel de admin**: sem credencial ou credencial inválida → 401; autenticado sem papel de admin → 403. |
+| Rota que altera dados de conta (senha, e-mail, papel, ativo) sem controle de acesso | Exige autenticação do **próprio usuário ou de um admin**: anônimo → 401; outro usuário → 403. Sem isso, a proteção de admin é contornável trocando a senha do admin. |
+| Qualquer rota `DELETE` | É destrutiva: exige admin, **todas elas**, citadas ou não no finding. Conferir uma a uma no mapa de endpoints. |
+| Token falso ou previsível | O login passa a emitir token assinado com expiração, no mesmo campo de resposta. O token antigo responde 401. |
+| Projeto com rota de admin e sem login | Cria-se o login mínimo (ex.: `POST /api/login`) e o papel do usuário. |
+| Papel (`role`, `tipo`, `is_admin`) aceito do corpo | Só um admin autenticado atribui papel; dos demais, o campo é ignorado: na criação vale o papel comum, na alteração o papel atual **não muda**. |
+| Senha padrão quando ausente | A requisição sem senha responde 400. Nunca há senha padrão. |
+| Campo sensível na resposta (senha, hash, segredo, caminho do banco) | O campo é removido. |
+| Entrada inválida que hoje dá 500 | 400. |
+
+As demais rotas continuam anônimas como eram, salvo quando a recomendação de um CRITICAL ou HIGH pedir o contrário.
+
+### Credenciais de teste
+
+A validação precisa ser reproduzível a partir de um clone limpo, sem configuração obrigatória:
+
+- O seed cria (ou mantém) um usuário **admin** e um usuário comum de teste, com a senha gravada como hash.
+- O valor de teste pode ser sobrescrito por variável de ambiente (ex.: `ADMIN_SEED_PASSWORD`); o nome vai para o `.env.example`.
+- O `README.md` do projeto documenta e-mail e senha de teste, marcados como **só para desenvolvimento**, e mostra como obter o token e chamar uma rota protegida.
+- Credencial de seed é dado de teste declarado. Ela **não** vira senha padrão: nenhuma requisição sem senha recebe esse valor.
 
 ## 5. Configuração
 
@@ -116,4 +137,9 @@ Mudanças de contrato **permitidas**, porque são a correção de um finding —
 - [ ] Error handling centralizado.
 - [ ] Entry point claro (composition root).
 - [ ] Aplicação inicia sem erros.
-- [ ] Endpoints originais respondem corretamente.
+- [ ] Endpoints preservados respondem como antes (os protegidos, com o token de admin).
+- [ ] Nenhuma rota executa SQL, comando ou código vindo do cliente.
+- [ ] Rotas de admin respondem 401 sem token e 403 com usuário comum.
+- [ ] Nenhuma senha padrão no código.
+- [ ] Toda recomendação de CRITICAL e HIGH aplicada por inteiro.
+- [ ] Credenciais de teste documentadas no README.

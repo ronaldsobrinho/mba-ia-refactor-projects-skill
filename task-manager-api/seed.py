@@ -1,10 +1,14 @@
 """Script para popular o banco com dados iniciais"""
+import logging
+
 from app import app, db
+from database import utcnow
 from models.task import Task
 from models.user import User
 from models.category import Category
 from datetime import timedelta
-from utils.time_utils import utcnow
+
+logger = logging.getLogger(__name__)
 
 def seed_data():
     with app.app_context():
@@ -17,7 +21,7 @@ def seed_data():
         u1 = User()
         u1.name = 'João Silva'
         u1.email = 'joao@email.com'
-        u1.set_password('1234')
+        u1.set_password(app.config['ADMIN_SEED_PASSWORD'])
         u1.role = 'admin'
         db.session.add(u1)
 
@@ -91,10 +95,11 @@ def seed_data():
             db.session.add(t)
 
         db.session.commit()
-        print("Seed concluído com sucesso!")
-        print(f"  {User.query.count()} usuários")
-        print(f"  {Category.query.count()} categorias")
-        print(f"  {Task.query.count()} tasks")
+        logger.info("Seed concluído com sucesso!")
+        logger.info("  %s usuários", User.query.count())
+        logger.info("  %s categorias", Category.query.count())
+        logger.info("  %s tasks", Task.query.count())
 
 if __name__ == '__main__':
+    logging.basicConfig(level=logging.INFO)
     seed_data()

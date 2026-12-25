@@ -1,15 +1,23 @@
+import logging
+
 from flask import request, jsonify
+from sqlalchemy import func
+
 from database import db
+from middlewares.error_handler import AppError
 from models.category import Category
 from models.task import Task
-from middlewares.error_handler import AppError
-from utils.constants import DEFAULT_COLOR
+from utils.helpers import DEFAULT_COLOR
+
+logger = logging.getLogger(__name__)
 
 
-def list_categories():
-    task_counts = Task.counts_by_category()
+def get_categories():
+    categories = Category.query.all()
+    task_counts = dict(db.session.query(Task.category_id, func.count()).group_by(Task.category_id).all())
+
     result = []
-    for c in Category.query.all():
+    for c in categories:
         cat_data = c.to_dict()
         cat_data['task_count'] = task_counts.get(c.id, 0)
         result.append(cat_data)
@@ -19,24 +27,19 @@ def list_categories():
 def create_category():
     data = request.get_json()
     if not data:
-        raise AppError('Dados inválidos', 400)
+        raise AppError('Dados inválidos')
 
     name = data.get('name')
     if not name:
-        raise AppError('Nome é obrigatório', 400)
+        raise AppError('Nome é obrigatório')
 
     category = Category()
     category.name = name
     category.description = data.get('description', '')
     category.color = data.get('color', DEFAULT_COLOR)
 
-    try:
-        db.session.add(category)
-        db.session.commit()
-    except Exception:
-        db.session.rollback()
-        raise AppError('Erro ao criar categoria', 500)
-
+    db.session.add(category)
+    db.session.commit()
     return jsonify(category.to_dict()), 201
 
 
@@ -47,7 +50,7 @@ def update_category(cat_id):
 
     data = request.get_json()
     if not data:
-        raise AppError('Dados inválidos', 400)
+        raise AppError('Dados inválidos')
 
     if 'name' in data:
         cat.name = data['name']
@@ -56,12 +59,7 @@ def update_category(cat_id):
     if 'color' in data:
         cat.color = data['color']
 
-    try:
-        db.session.commit()
-    except Exception:
-        db.session.rollback()
-        raise AppError('Erro ao atualizar', 500)
-
+    db.session.commit()
     return jsonify(cat.to_dict()), 200
 
 
@@ -70,12 +68,7 @@ def delete_category(cat_id):
     if not cat:
         raise AppError('Categoria não encontrada', 404)
 
-    try:
-        Task.query.filter_by(category_id=cat_id).update({'category_id': None})
-        db.session.delete(cat)
-        db.session.commit()
-    except Exception:
-        db.session.rollback()
-        raise AppError('Erro ao deletar', 500)
-
+    Task.query.filter_by(category_id=cat_id).update({'category_id': None})
+    db.session.delete(cat)
+    db.session.commit()
     return jsonify({'message': 'Categoria deletada'}), 200

@@ -1,35 +1,34 @@
-from src.database import get_db
-from src.utils.validators import calcular_desconto
+from ..database import get_db
+
+FAIXAS_DESCONTO = ((10000, 0.10), (5000, 0.05), (1000, 0.02))
+
+
+def _calcular_desconto(faturamento):
+    for minimo, percentual in FAIXAS_DESCONTO:
+        if faturamento > minimo:
+            return faturamento * percentual
+    return 0
 
 
 def vendas():
     db = get_db()
 
     total_pedidos = db.execute("SELECT COUNT(*) FROM pedidos").fetchone()[0]
+    faturamento = db.execute("SELECT SUM(total) FROM pedidos").fetchone()[0] or 0
 
-    faturamento = db.execute("SELECT SUM(total) FROM pedidos").fetchone()[0]
-    if faturamento is None:
-        faturamento = 0
+    contagens_por_status = dict(
+        db.execute("SELECT status, COUNT(*) FROM pedidos GROUP BY status").fetchall()
+    )
 
-    pendentes = db.execute(
-        "SELECT COUNT(*) FROM pedidos WHERE status = ?", ("pendente",)
-    ).fetchone()[0]
-    aprovados = db.execute(
-        "SELECT COUNT(*) FROM pedidos WHERE status = ?", ("aprovado",)
-    ).fetchone()[0]
-    cancelados = db.execute(
-        "SELECT COUNT(*) FROM pedidos WHERE status = ?", ("cancelado",)
-    ).fetchone()[0]
-
-    desconto = calcular_desconto(faturamento)
+    desconto = _calcular_desconto(faturamento)
 
     return {
         "total_pedidos": total_pedidos,
         "faturamento_bruto": round(faturamento, 2),
         "desconto_aplicavel": round(desconto, 2),
         "faturamento_liquido": round(faturamento - desconto, 2),
-        "pedidos_pendentes": pendentes,
-        "pedidos_aprovados": aprovados,
-        "pedidos_cancelados": cancelados,
+        "pedidos_pendentes": contagens_por_status.get("pendente", 0),
+        "pedidos_aprovados": contagens_por_status.get("aprovado", 0),
+        "pedidos_cancelados": contagens_por_status.get("cancelado", 0),
         "ticket_medio": round(faturamento / total_pedidos, 2) if total_pedidos > 0 else 0,
     }

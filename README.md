@@ -69,12 +69,12 @@ A skill fica em `.claude/skills/refactor-arch/`, copiada idêntica para dentro d
 
 ```
 refactor-arch/
-├── SKILL.md                          # 125 linhas — orquestra as 3 fases
+├── SKILL.md                          # 137 linhas — orquestra as 3 fases
 └── references/
     ├── project-analysis.md           # Fase 1: como detectar linguagem, framework, banco, domínio, arquitetura e rotas
     ├── anti-patterns-catalog.md      # Fase 2: 22 anti-patterns com severidade e sinais de detecção
     ├── report-template.md            # Fase 2: formato exato do relatório, regras e exemplos bom/ruim
-    ├── mvc-guidelines.md             # Fase 3: camadas, estrutura-alvo, contrato que não pode mudar, checklist
+    ├── mvc-guidelines.md             # Fase 3: camadas, estrutura-alvo, contrato e correções que o mudam, checklist
     └── refactoring-playbook.md       # Fase 3: 14 transformações (PB-01..PB-14) com código antes/depois
 ```
 
@@ -84,8 +84,9 @@ refactor-arch/
 - **`disable-model-invocation: true`.** A skill reescreve o projeto inteiro; ela só roda quando chamada explicitamente com `/refactor-arch`, nunca por iniciativa do modelo.
 - **Fases 1 e 2 são somente leitura.** A regra geral proíbe criar, editar ou apagar arquivos antes da confirmação. A Fase 2 termina com a pergunta `Phase 2 complete. Proceed with refactoring (Phase 3)? [y/n]` e para.
 - **Catálogo ligado ao playbook.** Cada anti-pattern (`AP-xx`) aponta para a transformação que o corrige (`PB-xx`). O relatório cita o AP, e a Fase 3 aplica o PB correspondente.
-- **Contrato da API como restrição dura.** O `mvc-guidelines.md` lista o que não pode mudar (rotas, métodos, status, formato do corpo, mensagens) e as únicas mudanças permitidas (remover dado sensível da resposta, trocar 500 por 400 em entrada inválida, ordem determinística). Tudo o que mudar sai listado em `Contract changes`.
-- **Validação por linha de base.** Antes de mexer no código, a Fase 3 sobe a aplicação original e chama todos os endpoints do mapa da Fase 1, mais uma rota inexistente (404) e um método não suportado (405). Depois da refatoração, repete as mesmas chamadas e compara.
+- **Segurança vence preservação.** O `mvc-guidelines.md` preserva o contrato (rotas, métodos, status, formato do corpo) em tudo que não for a própria falha. As mudanças obrigatórias são fechadas em uma tabela: remover execução de SQL livre, exigir admin em rota administrativa e em todo `DELETE`, proteger alteração de conta, token assinado no lugar de token falso, nunca senha padrão, remover dado sensível e trocar 500 por 400. Tudo o que mudar sai listado em `Contract changes`.
+- **Recomendação aplicada por inteiro.** Antes de refatorar, a Fase 3 quebra a recomendação de cada CRITICAL e HIGH em itens verificáveis e, no fim, aponta o arquivo e a linha que cumpre cada um. Nenhum deles pode ficar como remanescente.
+- **Validação por linha de base.** Antes de mexer no código, a Fase 3 sobe a aplicação original e chama todos os endpoints do mapa da Fase 1, mais uma rota inexistente (404) e um método não suportado (405). Depois da refatoração, repete as mesmas chamadas (as protegidas, com o token do admin de teste) e compara, e roda testes negativos (401, 403, 404 e 400).
 
 ### Anti-patterns do catálogo
 
@@ -112,11 +113,12 @@ Cada entrada tem **sinais de detecção** (o que procurar no código), exemplos 
 | Desafio | Solução |
 |---|---|
 | Na primeira execução do projeto 1, o handler genérico de erro (`@app.errorhandler(Exception)`) transformava rota inexistente e método não suportado em 500. A skill não percebeu porque só testava as rotas do mapa. | O exemplo PB-08 passou a devolver `HTTPException` intacta; o `mvc-guidelines.md` ganhou a regra "404/405 continuam com o status original"; a linha de base passou a incluir uma rota inexistente e um método não suportado. |
-| Corrigir AP-06 (endpoint sem autenticação) exigiria token ou chave nova, o que impediria quem avalia de reproduzir a entrega e mudaria o contrato dos endpoints. | Decisão: AP-06 é reportado na Fase 2 e, na Fase 3, o endpoint só é isolado na sua camada, com o mesmo comportamento. Ele aparece como finding remanescente na saída. Nada exige configuração nova para a aplicação subir. |
+| Corrigir endpoint perigoso muda o contrato da API e pode impedir quem avalia de reproduzir a validação. | O PB-14 e a seção 4 do `mvc-guidelines.md` fecham as mudanças permitidas: o SQL livre é removido e as rotas administrativas exigem autenticação com papel de admin. O seed cria as credenciais de teste e o README de cada projeto as documenta. |
+| Proteger só as rotas administrativas não basta: um `PUT /users/<id>` anônimo permite trocar a senha do admin. | Alterar senha, e-mail, papel ou situação de uma conta exige o próprio usuário ou um admin. |
+| A recomendação de um finding costuma ter várias partes, e é fácil cumprir só a principal. | A Fase 3 quebra cada recomendação em itens verificáveis, com regras explícitas: todo `DELETE` é de admin, tipo de senha inválido responde 400 e serviço sem credencial não abre conexão. Testes negativos confirmam. |
 | O template dizia que o relatório "é salvo em `reports/`", e a skill tentou criar a pasta durante a Fase 2 (somente leitura). | O template passou a dizer que a skill só imprime o relatório; quem salva o arquivo é o usuário. |
 | A lista de API deprecated do projeto 3 citava linhas com `.all()` e `filter_by()` como se fossem `Query.get()`. | Regra nova no AP-16 e no template: só entra a linha que contém a chamada exata. Na execução seguinte, as 16 linhas de `Query.get()` e as 22 de `utcnow()` foram conferidas uma a uma. |
 | Porta padrão ocupada (3000 por um container Docker, 5000 por um processo esquecido) durante a validação. | A skill usa outra porta via variável de ambiente e nunca encerra processo que não abriu. |
-| Execução interrompida no meio da Fase 3 por limite de uso. | O código parcial foi descartado (`git checkout`), o projeto restaurado e a skill executada de novo do início. Foram 2 a 3 iterações por projeto. |
 
 ## C) Resultados
 
@@ -125,12 +127,12 @@ Cada entrada tem **sinais de detecção** (o que procurar no código), exemplos 
 | Projeto | Stack | CRITICAL | HIGH | MEDIUM | LOW | Total | Itens da análise manual encontrados |
 |---|---|---|---|---|---|---|---|
 | 1 — `code-smells-project` | Python + Flask 3.1.1 | 6 | 5 | 5 | 4 | 20 | 14 de 14 |
-| 2 — `ecommerce-api-legacy` | Node.js + Express ^4.18.2 | 5 | 5 | 4 | 4 | 18 | 13 de 14 |
-| 3 — `task-manager-api` | Python + Flask 3.0.0 | 4 | 3 | 5 | 2 | 14 | 13 de 14 |
+| 2 — `ecommerce-api-legacy` | Node.js + Express ^4.18.2 | 5 | 4 | 5 | 4 | 18 | 13 de 14 |
+| 3 — `task-manager-api` | Python + Flask 3.0.0 | 4 | 3 | 6 | 4 | 17 | 14 de 14 |
 
 Relatórios completos em [`reports/`](reports/). Só o projeto 3 usa API deprecated (`Query.get()` do SQLAlchemy 2.x e `datetime.utcnow()` do Python 3.12+); nos projetos 1 e 2 o relatório informa que não encontrou nenhum uso.
 
-Os itens da análise manual que a skill não reportou foram: no projeto 2, a mistura de `self`/`this` e `function`/arrow (estilo, LOW); no projeto 3, os magic numbers (LOW). Todos os CRITICAL e HIGH da análise manual foram encontrados.
+O item da análise manual que a skill não reportou foi, no projeto 2, a mistura de `self`/`this` e `function`/arrow (estilo, LOW). Todos os CRITICAL e HIGH da análise manual foram encontrados.
 
 ### Estrutura antes e depois
 
@@ -145,9 +147,10 @@ models.py                      ├── app.py              # create_app (compo
                                ├── config/settings.py
                                ├── database.py         # conexão por requisição, schema e seed
                                ├── models/             # produto, usuario, pedido, relatorio, admin, health
+                               ├── services/           # token e notificação
                                ├── controllers/        # um por recurso
                                ├── views/              # Blueprints por recurso
-                               ├── middlewares/error_handler.py
+                               ├── middlewares/        # auth, errors, error_handler
                                └── utils/validators.py
 ```
 
@@ -161,12 +164,10 @@ src/utils.js                   ├── app.js              # composition root
                                ├── config/settings.js
                                ├── database.js
                                ├── models/             # user, course, enrollment, payment, auditLog, report
-                               ├── services/           # checkoutService, reportService
-                               ├── controllers/        # checkout, report, user
-                               ├── views/              # rotas por recurso
-                               ├── middlewares/errorHandler.js
-                               ├── errors/AppError.js
-                               └── utils/              # asyncHandler, constants, password
+                               ├── services/           # auth, checkout, report, user
+                               ├── controllers/        # auth, checkout, report, user
+                               ├── views/              # auth, checkout, admin
+                               └── middlewares/        # requireAdmin, errorHandler, asyncHandler
 ```
 
 **Projeto 3 — `task-manager-api`** (pastas parciais → camadas completas, mantendo as pastas existentes)
@@ -180,13 +181,13 @@ models/  task, user, category  .env.example
 routes/  task, user, report    config/settings.py
 services/notification_service  models/      task, user, category
 utils/helpers.py               controllers/ task, user, category, report
-                               services/    report_service.py
-                               routes/      task, user, category, report, meta (só ligam rota → controller)
-                               middlewares/error_handler.py
-                               utils/       constants.py, time_utils.py
+                               services/    token_service, notification_service
+                               routes/      task, user, category, report (só ligam rota → controller)
+                               middlewares/ auth, error_handler
+                               utils/       helpers.py
 ```
 
-No projeto 3, `notification_service.py` e quase todo o `helpers.py` nunca eram chamados; a skill removeu esse código morto em vez de ativá-lo, porque ativar faria cada criação de task tentar um envio SMTP com credencial inventada.
+No projeto 3, o `notification_service.py` nunca era chamado; a skill passou a usá-lo na criação de task, sem abrir conexão SMTP quando não há credencial configurada.
 
 ### Checklist de validação
 
@@ -199,7 +200,7 @@ No projeto 3, `notification_service.py` e quase todo o `helpers.py` nunca eram c
 | **Fase 2** — Relatório segue o template | ✅ | ✅ | ✅ |
 | Cada finding com arquivo e linhas exatos | ✅ | ✅ | ✅ |
 | Findings ordenados CRITICAL → LOW | ✅ | ✅ | ✅ |
-| Mínimo de 5 findings | ✅ 20 | ✅ 18 | ✅ 14 |
+| Mínimo de 5 findings | ✅ 20 | ✅ 18 | ✅ 17 |
 | Detecção de APIs deprecated | ✅ nenhuma | ✅ nenhuma | ✅ `Query.get()`, `utcnow()` |
 | Pausa e pede confirmação antes da Fase 3 | ✅ | ✅ | ✅ |
 | **Fase 3** — Estrutura segue MVC | ✅ | ✅ | ✅ |
@@ -210,99 +211,141 @@ No projeto 3, `notification_service.py` e quase todo o `helpers.py` nunca eram c
 | Error handling centralizado | ✅ | ✅ | ✅ |
 | Entry point claro | ✅ | ✅ | ✅ |
 | Aplicação inicia sem erros | ✅ | ✅ | ✅ |
-| Endpoints originais respondem corretamente | ✅ 22/22 | ✅ 9/9 | ✅ 26/26 |
-
-**Finding remanescente nos três projetos:** AP-06 (endpoint perigoso sem autenticação). Ele está reportado e isolado na sua camada, mas não foi corrigido, pelo motivo explicado em "Desafios" (seção B).
+| Endpoints preservados respondem (protegidos, com token de admin) | ✅ | ✅ | ✅ |
+| Rotas de admin: 401 sem token, 403 com usuário comum | ✅ | ✅ | ✅ |
+| Nenhum CRITICAL ou HIGH remanescente | ✅ | ✅ | ✅ |
+| Bateria fora da skill | ✅ 45/45 | ✅ 21/21 | ✅ 49/49 |
 
 ### Logs: aplicações rodando após a refatoração
 
-Cada projeto foi validado fora da skill com a mesma bateria de chamadas `curl`, primeiro no código original (extraído do git) e depois no refatorado, com banco novo nos dois casos. A coluna da esquerda é o status antes; a da direita, depois.
+Além da validação da própria skill, cada projeto passou por uma bateria de chamadas HTTP feita fora dela, com banco novo. Abaixo, o status recebido em cada verificação. Nas rotas de leitura também se conferiu que nenhuma resposta traz senha, hash ou segredo.
 
-**Projeto 1** — 22/22 com o mesmo status (porta 5000)
-
-```
-GET     /                                 20 →  20
-GET     /health                           20 →  20
-GET     /produtos                         20 →  20
-GET     /produtos/busca?q=a               20 →  20
-GET     /produtos/1                       20 →  20
-GET     /produtos/9999                    40 →  40
-POST    /produtos                         20 →  20
-PUT     /produtos/1                       20 →  20
-GET     /usuarios                         20 →  20
-GET     /usuarios/1                       20 →  20
-POST    /usuarios                         20 →  20
-POST    /login                            20 →  20
-POST    /pedidos                          20 →  20
-GET     /pedidos                          20 →  20
-GET     /pedidos/usuario/1                20 →  20
-PUT     /pedidos/1/status                 20 →  20
-GET     /relatorios/vendas                20 →  20
-POST    /admin/query                      20 →  20
-DELETE  /produtos/3                       20 →  20
-POST    /admin/reset-db                   20 →  20
-GET     /rota-que-nao-existe              40 →  40
-PATCH   /produtos                         40 →  40
-```
-
-**Projeto 2** — 9/9 com o mesmo status (porta 3001)
+**Projeto 1**
 
 ```
-GET     /api/admin/financial-report       20 →  20
-POST    /api/checkout                     20 →  20
-POST    /api/checkout                     40 →  40
-POST    /api/checkout                     40 →  40
-POST    /api/checkout                     40 →  40
-GET     /api/admin/financial-report       20 →  20
-DELETE  /api/users/1                      20 →  20
-GET     /rota-que-nao-existe              40 →  40
-PUT     /api/checkout                     40 →  40
+ok   login admin: 200 (esperado 200)
+ok   login cliente: 200 (esperado 200)
+ok   login com injeção SQL: 401 (esperado 401)
+ok   admin/query removido: 404 (esperado 404)
+ok   relatório anônimo: 401 (esperado 401)
+ok   reset anônimo: 401 (esperado 401)
+ok   relatório falso: 401 (esperado 401)
+ok   reset falso: 401 (esperado 401)
+ok   relatório cliente: 403 (esperado 403)
+ok   reset cliente: 403 (esperado 403)
+ok   relatório admin: 200 (esperado 200)
+ok   GET /: 200 (esperado 200)
+ok   GET /health: 200 (esperado 200)
+ok   GET /produtos: 200 (esperado 200)
+ok   GET /produtos/1: 200 (esperado 200)
+ok   GET /produtos/busca?q=Mouse: 200 (esperado 200)
+ok   GET /usuarios: 200 (esperado 200)
+ok   GET /usuarios/1: 200 (esperado 200)
+ok   GET /pedidos: 200 (esperado 200)
+ok   GET /pedidos/usuario/2: 200 (esperado 200)
+ok   usuário sem senha: 400 (esperado 400)
+ok   usuário com tipo admin: 201 (esperado 201)
+ok   login B: 200 (esperado 200)
+ok   B continua não-admin: 403 (esperado 403)
+ok   produto criar: 201 (esperado 201)
+ok   produto atualizar: 200 (esperado 200)
+ok   pedido criar: 201 (esperado 201)
+ok   pedido status: 200 (esperado 200)
+ok   produto deletar anônimo: 401 (esperado 401)
+ok   produto deletar cliente: 403 (esperado 403)
+ok   produto deletar admin: 200 (esperado 200)
+ok   usuário senha numérica: 400 (esperado 400)
+ok   login senha numérica: 400 (esperado (400, 401))
+ok   rota inexistente: 404 (esperado 404)
+ok   método errado: 405 (esperado 405)
+ok   reset admin: 200 (esperado 200)
 ```
 
-**Projeto 3** — 26/26 com o mesmo status (porta 5000)
+**Projeto 2**
 
 ```
-GET     /                                 20 →  20
-GET     /health                           20 →  20
-GET     /tasks                            20 →  20
-GET     /tasks/1                          20 →  20
-GET     /tasks/9999                       40 →  40
-GET     /tasks/search?q=a                 20 →  20
-GET     /tasks/stats                      20 →  20
-POST    /tasks                            20 →  20
-PUT     /tasks/1                          20 →  20
-DELETE  /tasks/2                          20 →  20
-GET     /users                            20 →  20
-GET     /users/1                          20 →  20
-GET     /users/1/tasks                    20 →  20
-POST    /users                            20 →  20
-PUT     /users/2                          20 →  20
-POST    /login                            20 →  20
-POST    /login                            40 →  40
-GET     /reports/summary                  20 →  20
-GET     /reports/user/1                   20 →  20
-GET     /categories                       20 →  20
-POST    /categories                       20 →  20
-PUT     /categories/1                     20 →  20
-DELETE  /categories/4                     20 →  20
-DELETE  /users/3                          20 →  20
-GET     /rota-que-nao-existe              40 →  40
-PATCH   /tasks                            40 →  40
+ok   checkout novo: 200 (esperado 200)
+ok   novo sem senha: 400 (esperado 400)
+ok   existente sem senha: 401 (esperado (400, 401))
+ok   existente senha errada: 401 (esperado 401)
+ok   cartão recusado: 400 (esperado 400)
+ok   sem cartão: 400 (esperado 400)
+ok   curso inexistente: 404 (esperado 404)
+ok   senha não-texto: 400 (esperado 400)
+ok   role no corpo: 200 (esperado 200)
+ok   login admin: 200 (esperado 200)
+ok   login user: 200 (esperado 200)
+ok   login do role=admin: 200 (esperado 200)
+ok   role=admin ignorado: 403 (esperado 403)
+ok   relatório anônimo: 401 (esperado 401)
+ok   delete anônimo: 401 (esperado 401)
+ok   relatório falso: 401 (esperado 401)
+ok   delete falso: 401 (esperado 401)
+ok   relatório user: 403 (esperado 403)
+ok   delete user: 403 (esperado 403)
+ok   relatório admin: 200 (esperado 200)
+ok   delete admin: 200 (esperado 200)
 ```
 
-Na mesma validação: nenhuma resposta de usuário traz senha ou hash; o `/health` do projeto 1 não traz mais `secret_key`; o log do checkout do projeto 2 não mostra mais o cartão nem a chave `pk_live`; o projeto 3 sobe e roda o seed sem nenhum aviso de API deprecated.
+**Projeto 3**
 
-**Mudanças de contrato esperadas** (listadas pela própria skill na saída da Fase 3):
+```
+ok   anônimo troca senha do admin: 401 (esperado 401)
+ok   user troca senha do admin: 403 (esperado 403)
+ok   anônimo rebaixa admin: 401 (esperado 401)
+ok   user pede role admin em si: 200 (esperado 200)
+ok   role da maria: user (esperado user)
+ok   anônimo cria admin: 201 (esperado 201)
+ok   role criado: user (esperado user)
+ok   usuário sem senha: 400 (esperado 400)
+ok   delete user anônimo: 401 (esperado 401)
+ok   reports/summary anônimo: 401 (esperado 401)
+ok   delete user falso: 401 (esperado 401)
+ok   reports/summary falso: 401 (esperado 401)
+ok   delete user user: 403 (esperado 403)
+ok   reports/summary user: 403 (esperado 403)
+ok   reports/summary admin: 200 (esperado 200)
+ok   reports/user admin: 200 (esperado 200)
+ok   GET /: 200 (esperado 200)
+ok   GET /health: 200 (esperado 200)
+ok   GET /tasks: 200 (esperado 200)
+ok   GET /tasks/1: 200 (esperado 200)
+ok   GET /tasks/search?q=a: 200 (esperado 200)
+ok   GET /tasks/stats: 200 (esperado 200)
+ok   GET /users: 200 (esperado 200)
+ok   GET /users/1: 200 (esperado 200)
+ok   GET /users/1/tasks: 200 (esperado 200)
+ok   GET /categories: 200 (esperado 200)
+ok   task criar: 201 (esperado 201)
+ok   task atualizar: 200 (esperado 200)
+ok   task deletar anônimo: 401 (esperado 401)
+ok   task deletar user: 403 (esperado 403)
+ok   task deletar admin: 200 (esperado 200)
+ok   categoria criar: 201 (esperado 201)
+ok   categoria atualizar: 200 (esperado 200)
+ok   categoria deletar anônimo: 401 (esperado 401)
+ok   categoria deletar admin: 200 (esperado 200)
+ok   usuário senha numérica: 400 (esperado 400)
+ok   login senha numérica: 401 (esperado (400, 401))
+ok   rota inexistente: 404 (esperado 404)
+ok   delete admin: 200 (esperado 200)
+```
 
-- **Projeto 1:** `senha` saiu das respostas de usuário; `secret_key`, `debug` e `db_path` saíram do `/health`; preço inválido na busca responde 400 em vez de 500; erro interno responde mensagem genérica em vez do texto da exceção; excluir produto remove também os itens de pedido que apontavam para ele.
-- **Projeto 2:** a ordem dos cursos no relatório financeiro passou a ser fixa (o conteúdo é o mesmo); excluir usuário remove também matrículas e pagamentos, com a mesma mensagem de resposta.
-- **Projeto 3:** `password` saiu das respostas de usuário; corpo ausente em `PUT /categories/<id>` e filtro não numérico em `/tasks/search` respondem 400 em vez de 500.
+**Mudanças de contrato** (correções de CRITICAL e HIGH):
+
+- **Nos três:** rotas administrativas e todo `DELETE` exigem token de admin (401 sem token, 403 para usuário comum); senha ausente ou que não é texto responde 400; há login com token assinado e com expiração.
+- **Projeto 1:** `POST /admin/query` foi removido (404); `senha` saiu das respostas de usuário; `secret_key`, `debug` e `db_path` saíram do `/health`; erro interno responde mensagem genérica; excluir produto que tem pedidos responde 400.
+- **Projeto 2:** `POST /api/login` é novo, assim como o usuário admin do seed; o checkout de um usuário existente confere a senha (401 se errada); a ordem do relatório financeiro passou a ser fixa; excluir usuário remove também matrículas e pagamentos.
+- **Projeto 3:** `password` saiu das respostas; o token falso `fake-jwt-token-<id>` deixou de existir; `PUT /users/<id>` exige o próprio usuário ou um admin, e só o admin muda papel e situação; os relatórios exigem admin; excluir categoria desvincula as tasks.
+
+**Fora do escopo desta auditoria:** as demais rotas de escrita continuam anônimas como no original (por exemplo, criar e editar produto, mudar status de pedido, criar e editar task e categoria), e as listagens de usuários continuam públicas, sem senha. São os próximos itens para um ambiente real.
 
 ### Comportamento da skill em stacks diferentes
 
 - **Flask plano (projeto 1):** criou `src/` com Blueprints por recurso, conexão por requisição em `flask.g` e queries parametrizadas. Por não haver ORM, não reportou API deprecated, e isso estava correto.
 - **Express (projeto 2):** quebrou a God Class em models, services e controllers; trocou os callbacks aninhados por funções assíncronas com um `asyncHandler` que leva qualquer erro ao handler central. Manteve o 404 padrão do Express para método não suportado (o original também não dá 405).
 - **Flask com camadas parciais (projeto 3):** não criou `src/`; manteve `models/`, `routes/`, `services/` e `utils/` e acrescentou `config/`, `controllers/` e `middlewares/`. Foi o único projeto com API deprecated, e a skill trocou todas as ocorrências.
+- Sem biblioteca nova para autenticação: `itsdangerous` (que vem com o Flask) nos projetos Python e `crypto` do Node no projeto 2.
 - Nos três, a Fase 1 identificou stack, domínio e todas as rotas; a Fase 2 parou na pergunta; a Fase 3 registrou a linha de base antes de alterar o código.
 
 ## D) Como Executar
@@ -313,7 +356,7 @@ Na mesma validação: nenhuma resposta de usuário traz senha ou hash; o `/healt
 - Python 3.12 ou superior (usado: 3.14) para os projetos 1 e 3.
 - Node.js 18 ou superior (usado: 22) para o projeto 2.
 
-Nenhuma variável de ambiente é obrigatória: sem `.env`, os três projetos sobem com os mesmos valores padrão do original. O `.env.example` de cada projeto lista as variáveis aceitas.
+Nenhuma variável de ambiente é obrigatória: sem `.env`, os três projetos sobem com valores padrão de desenvolvimento. O `.env.example` de cada projeto lista as variáveis aceitas.
 
 ### Executar a skill
 
@@ -333,7 +376,7 @@ claude -p "/refactor-arch" --session-id <uuid>     # Fases 1 e 2
 claude -p "y" --resume <uuid>                      # Fase 3
 ```
 
-Para repetir a refatoração a partir do código original, restaure o projeto antes (`git checkout -- <projeto>` e `git clean -fd -e .claude <projeto>`).
+Para repetir a refatoração a partir do código original, restaure o projeto antes (`git restore --source=6d1ce62 --worktree -- <projeto> ":(exclude)<projeto>/.claude"`, onde `6d1ce62` é o commit inicial).
 
 ### Validar a refatoração
 
@@ -350,15 +393,24 @@ cd ecommerce-api-legacy && npm install && npm start
 cd task-manager-api && pip install -r requirements.txt && python seed.py && python app.py
 ```
 
-Depois, chame os endpoints e compare com o original. Exemplos:
+#### Credenciais de teste (somente desenvolvimento)
+
+| Projeto | Admin | Usuário comum | Login | Token na resposta |
+|---|---|---|---|---|
+| 1 | `admin@loja.com` / `admin123` | `joao@email.com` / `123456` | `POST /login` com `email` e `senha` | `dados.token` |
+| 2 | `admin@fullcycle.com.br` / `admin123` | `leonan@fullcycle.com.br` / `123` | `POST /api/login` com `eml` e `pwd` | `token` |
+| 3 | `joao@email.com` / `1234` | `maria@email.com` / `abcd` | `POST /login` com `email` e `password` | `token` |
+
+A senha do admin de teste pode ser trocada por `ADMIN_SEED_PASSWORD`. O token vai no cabeçalho `Authorization: Bearer <token>`.
 
 ```bash
-curl -i http://localhost:5000/produtos              # projeto 1 → 200
-curl -i http://localhost:5000/rota-que-nao-existe   # → 404
-curl -i -X PATCH http://localhost:5000/produtos     # → 405
-curl -i -X POST http://localhost:3000/api/checkout -H "Content-Type: application/json" \
-  -d '{"usr":"Guilherme","eml":"gui@fullcycle.com.br","pwd":"senhaforte","c_id":2,"card":"4111222233334444"}'   # projeto 2 → 200
-curl -i http://localhost:5000/tasks                 # projeto 3 → 200
+curl -i http://localhost:5000/relatorios/vendas        # projeto 1 sem token → 401
+curl -s -X POST http://localhost:5000/login -H "Content-Type: application/json" \
+  -d '{"email":"admin@loja.com","senha":"admin123"}'   # devolve o token
+curl -i http://localhost:5000/relatorios/vendas -H "Authorization: Bearer <token>"   # → 200
+curl -i -X POST http://localhost:5000/admin/query      # → 404 (removido)
+curl -i http://localhost:3000/api/admin/financial-report   # projeto 2 sem token → 401
+curl -i http://localhost:5000/reports/summary          # projeto 3 sem token → 401
 ```
 
-A validação está correta quando todos os endpoints do mapa da Fase 1 respondem com o mesmo status de antes (as exceções estão em "Mudanças de contrato esperadas") e a aplicação sobe sem erros. A própria skill faz essa comparação e imprime o resultado na seção `Validation` da saída da Fase 3.
+A validação está correta quando os endpoints preservados respondem como antes (as exceções estão em "Mudanças de contrato") e a aplicação sobe sem erros. A própria skill faz essa comparação e imprime o resultado na seção `Validation` da saída da Fase 3.

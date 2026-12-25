@@ -1,47 +1,63 @@
-NOME_PRODUTO_MIN_LEN = 2
-NOME_PRODUTO_MAX_LEN = 200
+from ..middlewares.errors import AppError
 
-CATEGORIAS_VALIDAS = ["informatica", "moveis", "vestuario", "geral", "eletronicos", "livros"]
-
-STATUS_PEDIDO_VALIDOS = ["pendente", "aprovado", "enviado", "entregue", "cancelado"]
-
-# (faturamento mínimo, percentual de desconto)
-FAIXAS_DESCONTO = [(10000, 0.10), (5000, 0.05), (1000, 0.02)]
+NOME_MIN_LENGTH = 2
+NOME_MAX_LENGTH = 200
+CATEGORIAS_VALIDAS = ("informatica", "moveis", "vestuario", "geral", "eletronicos", "livros")
+STATUS_PEDIDO_VALIDOS = ("pendente", "aprovado", "enviado", "entregue", "cancelado")
 
 
-def calcular_desconto(faturamento):
-    for minimo, percentual in FAIXAS_DESCONTO:
-        if faturamento > minimo:
-            return faturamento * percentual
-    return 0
-
-
-def validar_campos_obrigatorios_produto(dados):
-    erros = []
+def validar_produto(dados):
+    if not dados:
+        raise AppError("Dados inválidos")
     if "nome" not in dados:
-        erros.append("Nome é obrigatório")
+        raise AppError("Nome é obrigatório")
     if "preco" not in dados:
-        erros.append("Preço é obrigatório")
+        raise AppError("Preço é obrigatório")
     if "estoque" not in dados:
-        erros.append("Estoque é obrigatório")
-    return erros
+        raise AppError("Estoque é obrigatório")
 
+    nome = dados["nome"]
+    descricao = dados.get("descricao", "")
+    categoria = dados.get("categoria", "geral")
 
-def validar_preco_estoque(preco, estoque):
-    erros = []
+    try:
+        preco = float(dados["preco"])
+        estoque = int(dados["estoque"])
+    except (TypeError, ValueError):
+        raise AppError("Preço e estoque devem ser numéricos")
+
     if preco < 0:
-        erros.append("Preço não pode ser negativo")
+        raise AppError("Preço não pode ser negativo")
     if estoque < 0:
-        erros.append("Estoque não pode ser negativo")
-    return erros
-
-
-def validar_nome_categoria_produto(nome, categoria):
-    erros = []
-    if len(nome) < NOME_PRODUTO_MIN_LEN:
-        erros.append("Nome muito curto")
-    if len(nome) > NOME_PRODUTO_MAX_LEN:
-        erros.append("Nome muito longo")
+        raise AppError("Estoque não pode ser negativo")
+    if len(nome) < NOME_MIN_LENGTH:
+        raise AppError("Nome muito curto")
+    if len(nome) > NOME_MAX_LENGTH:
+        raise AppError("Nome muito longo")
     if categoria not in CATEGORIAS_VALIDAS:
-        erros.append("Categoria inválida. Válidas: " + str(CATEGORIAS_VALIDAS))
-    return erros
+        raise AppError("Categoria inválida. Válidas: " + str(list(CATEGORIAS_VALIDAS)))
+
+    return {
+        "nome": nome,
+        "descricao": descricao,
+        "preco": preco,
+        "estoque": estoque,
+        "categoria": categoria,
+    }
+
+
+def validar_itens_pedido(itens):
+    if not itens or len(itens) == 0:
+        raise AppError("Pedido deve ter pelo menos 1 item")
+
+    validados = []
+    for item in itens:
+        try:
+            produto_id = int(item["produto_id"])
+            quantidade = int(item["quantidade"])
+        except (KeyError, TypeError, ValueError):
+            raise AppError("Item de pedido inválido: produto_id e quantidade são obrigatórios e numéricos")
+        if quantidade <= 0:
+            raise AppError("Quantidade deve ser maior que zero")
+        validados.append({"produto_id": produto_id, "quantidade": quantidade})
+    return validados

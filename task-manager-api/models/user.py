@@ -1,5 +1,4 @@
-from database import db
-from utils.time_utils import utcnow
+from database import db, utcnow
 from werkzeug.security import generate_password_hash, check_password_hash
 
 
@@ -29,3 +28,6 @@ class User(db.Model):
 
     def check_password(self, pwd):
         return check_password_hash(self.password, pwd)
+
+    def is_admin(self):
+        return self.role == 'admin'

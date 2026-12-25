@@ -1,6 +1,7 @@
 # code-smells-project
 
-API de E-commerce em Python/Flask usada como entrada do desafio `refactor-arch`.
+API de E-commerce em Python/Flask, organizada em MVC (`config`, `models`, `views`, `controllers`,
+`services`, `middlewares`).
 
 ## Como rodar
 
@@ -9,29 +10,46 @@ pip install -r requirements.txt
 python app.py
 ```
 
-A aplicação sobe em `http://localhost:5000`. O banco SQLite (`loja.db`) é criado automaticamente no primeiro boot, já com produtos e usuários de exemplo.
+A aplicação sobe em `http://localhost:5000`. O banco SQLite (`loja.db`) é criado automaticamente no
+primeiro boot, já com produtos e usuários de exemplo (senhas gravadas com hash).
 
-## Configuração
+Variáveis de ambiente opcionais (ver `.env.example`): `SECRET_KEY`, `FLASK_DEBUG`, `HOST`, `PORT`,
+`DB_PATH`, `CORS_ORIGINS`, `TOKEN_MAX_AGE_SECONDS`, `ADMIN_SEED_PASSWORD`. Nenhuma é obrigatória para
+subir a aplicação.
 
-A aplicação lê configuração de variáveis de ambiente (veja `.env.example`), todas com default igual ao comportamento original — nenhuma é obrigatória para rodar localmente:
+## Credenciais de teste (só desenvolvimento)
 
-- `SECRET_KEY` — se ausente, uma chave aleatória é gerada a cada boot.
-- `FLASK_DEBUG` — `false` por padrão.
-- `HOST` / `PORT` — `0.0.0.0` / `5000` por padrão.
-- `DB_PATH` — `loja.db` por padrão.
-- `CORS_ORIGINS` — `*` por padrão.
+| Papel | Email | Senha |
+|---|---|---|
+| admin | `admin@loja.com` | `admin123` (ou `ADMIN_SEED_PASSWORD`, se definida) |
+| cliente | `joao@email.com` | `123456` |
 
-## Estrutura
+## Autenticação
 
-```
-app.py                  # entry point fino
-src/
-├── app.py              # composition root (create_app)
-├── config/             # configuração por ambiente
-├── database.py         # conexão por requisição, schema e seed
-├── models/             # acesso a dados por domínio (produtos, usuarios, pedidos, relatorios, admin, health)
-├── controllers/         # fluxo de cada caso de uso
-├── views/               # rotas (Blueprints por recurso)
-├── middlewares/          # error handler central
-└── utils/                # constantes e validação reaproveitada
-```
+Rotas administrativas e toda rota destrutiva (`POST /admin/reset-db`, `GET /relatorios/vendas`,
+`DELETE /produtos/<id>`) exigem um token de admin.
+
+1. Fazer login:
+   ```bash
+   curl -X POST http://localhost:5000/login \
+     -H "Content-Type: application/json" \
+     -d "{\"email\": \"admin@loja.com\", \"senha\": \"admin123\"}"
+   ```
+   A resposta traz o token em `dados.token`.
+2. Chamar a rota protegida com o token:
+   ```bash
+   curl http://localhost:5000/relatorios/vendas \
+     -H "Authorization: Bearer <token>"
+   ```
+
+Sem token → `401`. Com token de usuário comum → `403`.
+
+## O que mudou na auditoria de segurança
+
+- `POST /admin/query` (executava qualquer SQL recebido do cliente) foi **removido**.
+- `POST /admin/reset-db`, `GET /relatorios/vendas` e `DELETE /produtos/<id>` (toda rota `DELETE` é
+  destrutiva) agora exigem autenticação de admin.
+- Senhas são armazenadas com hash (`werkzeug.security`); login compara hash, nunca texto puro.
+- Campo `senha` não é mais devolvido por `/usuarios` e `/usuarios/<id>`.
+- `/health` não devolve mais `secret_key` nem `debug`.
+- Queries passaram a ser parametrizadas (fim do SQL por concatenação).

@@ -1,6 +1,4 @@
-from database import db
-from utils.time_utils import utcnow
-from utils.constants import DEFAULT_COLOR
+from database import db, utcnow
 
 
 class Category(db.Model):
@@ -9,7 +7,7 @@ class Category(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(100), nullable=False)
     description = db.Column(db.String(300), nullable=True)
-    color = db.Column(db.String(7), default=DEFAULT_COLOR)
+    color = db.Column(db.String(7), default='#000000')
     created_at = db.Column(db.DateTime, default=utcnow)
 
     def to_dict(self):

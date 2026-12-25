@@ -1,5 +1,16 @@
 @baseUrl = http://localhost:3000
 
+### Login - admin de teste (copie o token da resposta para @adminToken)
+POST {{baseUrl}}/api/login
+Content-Type: application/json
+
+{
+  "eml": "admin@fullcycle.com.br",
+  "pwd": "admin123"
+}
+
+@adminToken = COLE_O_TOKEN_AQUI
+
 ### Checkout - sucesso
 POST {{baseUrl}}/api/checkout
 Content-Type: application/json
@@ -24,8 +35,10 @@ Content-Type: application/json
   "card": "5111222233334444"
 }
 
-### Relatório financeiro administrativo
+### Relatório financeiro administrativo (exige token de admin)
 GET {{baseUrl}}/api/admin/financial-report
+Authorization: Bearer {{adminToken}}
 
-### Deletar usuário
+### Deletar usuário (exige token de admin)
 DELETE {{baseUrl}}/api/users/1
+Authorization: Bearer {{adminToken}}

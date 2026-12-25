@@ -1,19 +1,17 @@
-function createPaymentModel(db) {
+module.exports = function createPaymentModel(db) {
     return {
-        create({ enrollmentId, amount, status }) {
-            return db.run(
+        async create(enrollmentId, amount, status, tx = db) {
+            const result = await tx.run(
                 'INSERT INTO payments (enrollment_id, amount, status) VALUES (?, ?, ?)',
-                [enrollmentId, amount, status],
+                [enrollmentId, amount, status]
             );
+            return { id: result.lastID, enrollmentId, amount, status };
         },
 
-        deleteByUserEnrollments(userId) {
-            return db.run(
-                'DELETE FROM payments WHERE enrollment_id IN (SELECT id FROM enrollments WHERE user_id = ?)',
-                [userId],
-            );
+        deleteByEnrollmentIds(enrollmentIds, tx = db) {
+            if (enrollmentIds.length === 0) return Promise.resolve();
+            const placeholders = enrollmentIds.map(() => '?').join(', ');
+            return tx.run(`DELETE FROM payments WHERE enrollment_id IN (${placeholders})`, enrollmentIds);
         },
     };
-}
-
-module.exports = { createPaymentModel };
+};

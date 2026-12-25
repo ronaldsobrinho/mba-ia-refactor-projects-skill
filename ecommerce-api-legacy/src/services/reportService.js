@@ -1,31 +1,22 @@
-const { PAYMENT_STATUS } = require('../utils/constants');
-
-function createReportService({ reportModel }) {
+module.exports = function createReportService({ reportModel }) {
     return {
-        async buildFinancialReport() {
-            const rows = await reportModel.findCourseSalesRows();
-            const reportByCourseId = new Map();
+        async getFinancialReport() {
+            const rows = await reportModel.getCheckoutRows();
+            const byCourse = new Map();
 
             for (const row of rows) {
-                if (!reportByCourseId.has(row.course_id)) {
-                    reportByCourseId.set(row.course_id, { course: row.course_title, revenue: 0, students: [] });
+                if (!byCourse.has(row.course_id)) {
+                    byCourse.set(row.course_id, { course: row.course_title, revenue: 0, students: [] });
                 }
 
-                if (row.enrollment_id === null) continue;
-
-                const courseData = reportByCourseId.get(row.course_id);
-                if (row.payment_status === PAYMENT_STATUS.PAID) {
-                    courseData.revenue += row.payment_amount;
+                const courseData = byCourse.get(row.course_id);
+                if (row.student_name) {
+                    courseData.students.push({ student: row.student_name, paid: row.amount || 0 });
+                    if (row.status === 'PAID') courseData.revenue += row.amount;
                 }
-                courseData.students.push({
-                    student: row.student_name ?? 'Unknown',
-                    paid: row.payment_amount ?? 0,
-                });
             }
 
-            return Array.from(reportByCourseId.values());
+            return Array.from(byCourse.values());
         },
     };
-}
-
-module.exports = { createReportService };
+};

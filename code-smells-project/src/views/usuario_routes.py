@@ -1,12 +1,10 @@
 from flask import Blueprint
 
-from src.controllers import usuario_controller
+from ..controllers import usuario_controller
 
-usuario_bp = Blueprint("usuarios", __name__)
+bp = Blueprint("usuarios", __name__)
 
-usuario_bp.add_url_rule("/usuarios", view_func=usuario_controller.listar_usuarios, methods=["GET"])
-usuario_bp.add_url_rule(
-    "/usuarios/<int:usuario_id>", view_func=usuario_controller.buscar_usuario, methods=["GET"]
-)
-usuario_bp.add_url_rule("/usuarios", view_func=usuario_controller.criar_usuario, methods=["POST"])
-usuario_bp.add_url_rule("/login", view_func=usuario_controller.login, methods=["POST"])
+bp.add_url_rule("/usuarios", view_func=usuario_controller.listar, methods=["GET"])
+bp.add_url_rule("/usuarios/<int:usuario_id>", view_func=usuario_controller.buscar, methods=["GET"])
+bp.add_url_rule("/usuarios", view_func=usuario_controller.criar, methods=["POST"])
+bp.add_url_rule("/login", view_func=usuario_controller.login, methods=["POST"])

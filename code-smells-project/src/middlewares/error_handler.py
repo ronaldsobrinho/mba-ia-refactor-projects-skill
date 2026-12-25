@@ -3,24 +3,19 @@ import logging
 from flask import jsonify
 from werkzeug.exceptions import HTTPException
 
+from .errors import AppError
+
 logger = logging.getLogger(__name__)
 
 
-class AppError(Exception):
-    def __init__(self, message, status=400, payload=None):
-        super().__init__(message)
-        self.message = message
-        self.status = status
-        self.payload = payload or {}
-
-
-def register_error_handlers(app):
+def registrar(app):
     @app.errorhandler(AppError)
-    def handle_app_error(err):
-        return jsonify({"erro": err.message, **err.payload}), err.status
+    def _tratar_app_error(err):
+        corpo = {"erro": err.message, **err.payload}
+        return jsonify(corpo), err.status
 
     @app.errorhandler(Exception)
-    def handle_unexpected(err):
+    def _tratar_erro_inesperado(err):
         if isinstance(err, HTTPException):
             return err
         logger.exception("Erro inesperado")

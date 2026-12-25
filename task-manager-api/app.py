@@ -1,31 +1,41 @@
+import datetime
 import logging
+
 from flask import Flask
 from flask_cors import CORS
-from config.settings import Settings
 
-logging.basicConfig(level=logging.INFO)
+from config.settings import Settings
 from database import db
 from middlewares.error_handler import register_error_handlers
-from routes.meta_routes import meta_bp
 from routes.task_routes import task_bp
 from routes.user_routes import user_bp
 from routes.category_routes import category_bp
 from routes.report_routes import report_bp
 
 
-def create_app():
+def create_app(settings=Settings):
+    logging.basicConfig(level=logging.INFO)
+
     app = Flask(__name__)
-    app.config.from_object(Settings)
+    app.config.from_object(settings)
 
-    CORS(app, origins=Settings.CORS_ORIGINS)
+    CORS(app, origins=app.config['CORS_ORIGINS'])
     db.init_app(app)
-    register_error_handlers(app)
 
-    app.register_blueprint(meta_bp)
     app.register_blueprint(task_bp)
     app.register_blueprint(user_bp)
     app.register_blueprint(category_bp)
     app.register_blueprint(report_bp)
+
+    register_error_handlers(app)
+
+    @app.route('/health')
+    def health():
+        return {'status': 'ok', 'timestamp': str(datetime.datetime.now())}
+
+    @app.route('/')
+    def index():
+        return {'message': 'Task Manager API', 'version': '1.0'}
 
     with app.app_context():
         db.create_all()
@@ -36,4 +46,4 @@ def create_app():
 app = create_app()
 
 if __name__ == '__main__':
-    app.run(debug=Settings.DEBUG, host=Settings.HOST, port=Settings.PORT)
+    app.run(debug=app.config['DEBUG'], host=app.config['HOST'], port=app.config['PORT'])

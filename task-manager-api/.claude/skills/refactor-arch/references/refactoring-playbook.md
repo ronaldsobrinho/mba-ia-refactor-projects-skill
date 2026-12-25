@@ -17,7 +17,7 @@ Transformações concretas para cada anti-pattern do catálogo. Cada padrão tem
 | PB-11 Substituir API deprecated | AP-16 |
 | PB-12 Constantes nomeadas, validação única e limpeza | AP-14, AP-19, AP-20, AP-22 |
 | PB-13 Callbacks → async/await | AP-17 |
-| PB-14 Isolar endpoint administrativo sem mudar o contrato | AP-06 |
+| PB-14 Remover execução livre e exigir autenticação de admin | AP-06 |
 
 ---
 
@@ -153,6 +153,8 @@ function verifyPassword(password, stored) {
 ```
 Seeds passam a gravar o hash, para o login com as credenciais de exemplo continuar funcionando.
 
+**Nunca senha padrão.** Apague todo `senha or "..."`, `password || "..."` e parâmetro com valor padrão de senha. Onde a requisição cria ou autentica um usuário, senha ausente ou vazia responde 400 no formato de erro do projeto. Se o endpoint também atende um usuário já existente (ex.: checkout), a senha informada é conferida contra o hash antes de agir em nome dele (401 se não conferir).
+
 ## PB-05 — Remover dados sensíveis de respostas e logs
 
 **Antes**
@@ -205,6 +207,8 @@ def get_task(task_id):
 # views/task_routes.py — só roteamento
 task_bp.add_url_rule('/tasks/<int:task_id>', view_func=task_controller.get_task, methods=['GET'])
 ```
+Ligar um serviço que estava sem uso (e-mail, notificação, pagamento) não pode criar chamada externa que o original não fazia: sem credencial configurada, o serviço só registra e retorna, sem abrir conexão.
+
 Duplicações (AP-13) são resolvidas pelo mesmo movimento: a regra passa a existir uma vez e todos os pontos a chamam.
 
 ## PB-07 — Injeção de dependência e conexão por requisição
@@ -437,59 +441,98 @@ const rows = await all(`
   ORDER BY c.id, e.id`);
 ```
 
-## PB-14 — Isolar endpoint administrativo sem mudar o contrato
+## PB-14 — Remover execução livre e exigir autenticação de admin
 
-O endpoint continua respondendo como antes — **não** se adiciona autenticação, token ou chave (ver `mvc-guidelines.md`, seção 4). A transformação tira o endpoint do entry point, coloca cada parte na sua camada e corrige o que dá para corrigir sem mudar o comportamento. A falta de autenticação continua no relatório como finding remanescente, com a recomendação.
+Três correções, sem exceção:
+
+1. **Execução livre** (SQL, comando ou `eval` recebido do cliente): apague rota, controller e função de model. Não há versão "segura" de SQL livre.
+2. **Ação administrativa** (reset, exclusão de usuário, relatório financeiro, gestão de papéis): proteja com autenticação **e** papel de admin, num middleware único. O papel é lido do banco a partir do id do token, nunca de dado enviado pelo cliente.
+3. **Alteração de conta** (`PUT`/`PATCH` de usuário: senha, e-mail, papel, ativo): exija o próprio usuário ou um admin. Papel e ativo só mudam por admin; para os demais o valor atual é mantido, nunca rebaixado nem sobrescrito. Teste: anônimo trocando a senha do admin → 401; usuário comum → 403.
+
+Use só o que a stack já traz (`itsdangerous` vem com o Flask; `crypto` vem com o Node). O segredo de assinatura vem da config (`SECRET_KEY`; aleatório se ausente). Credenciais de teste e o contrato resultante: `mvc-guidelines.md`, seção 4.
+
+**Cobertura:** percorra o mapa de endpoints e marque cada rota como anônima, própria conta ou admin. Toda rota `DELETE` é de admin. Toda rota citada no `File`/`Description` do AP-06 tem marca e evidência. A tabela vai na saída da Fase 3.
 
 **Antes (Python)**
 ```python
-# app.py — rota, SQL e commit no entry point
+@app.route("/admin/query", methods=["POST"])
+def executar_query():
+    cursor.execute(request.get_json().get("sql", ""))        # qualquer SQL, anônimo
+
 @app.route("/admin/reset-db", methods=["POST"])
 def reset_database():
-    db = get_db(); cursor = db.cursor()
-    cursor.execute("DELETE FROM itens_pedido"); cursor.execute("DELETE FROM pedidos")
-    cursor.execute("DELETE FROM produtos"); cursor.execute("DELETE FROM usuarios")
-    db.commit()
-    print("!!! BANCO DE DADOS RESETADO !!!")
-    return jsonify({"mensagem": "Banco de dados resetado", "sucesso": True}), 200
+    ...                                                      # apaga tudo, anônimo
+
+return {"token": "fake-jwt-token-" + str(user.id)}
 ```
-**Depois (Python)**
+**Depois (Python)** — `/admin/query` deixa de existir
 ```python
-# models/admin_model.py
-TABELAS_EM_ORDEM_DE_EXCLUSAO = ("itens_pedido", "pedidos", "produtos", "usuarios")
+# services/token_service.py
+from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
-def resetar_banco(db):
-    with db:  # tudo ou nada
-        for tabela in TABELAS_EM_ORDEM_DE_EXCLUSAO:
-            db.execute(f"DELETE FROM {tabela}")   # nomes fixos do código, nunca do cliente
+def _serializer():
+    return URLSafeTimedSerializer(current_app.config["SECRET_KEY"], salt="auth")
 
-# controllers/admin_controller.py
-def reset_database():
-    admin_model.resetar_banco(get_db())
-    logger.warning("Banco de dados resetado via /admin/reset-db")
-    return jsonify({"mensagem": "Banco de dados resetado", "sucesso": True}), 200
+def emitir_token(usuario_id):
+    return _serializer().dumps({"sub": usuario_id})
+
+def ler_token(token):
+    try:
+        return _serializer().loads(token, max_age=current_app.config["TOKEN_MAX_AGE"])["sub"]
+    except (BadSignature, SignatureExpired):
+        return None
+
+# middlewares/auth.py
+def require_admin(view):
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        scheme, _, token = request.headers.get("Authorization", "").partition(" ")
+        usuario_id = ler_token(token) if scheme == "Bearer" and token else None
+        usuario = usuario_model.buscar_por_id(usuario_id) if usuario_id else None
+        if usuario is None:
+            raise AppError("Autenticação obrigatória", 401)
+        if usuario["tipo"] != "admin":
+            raise AppError("Acesso restrito a administradores", 403)
+        return view(*args, **kwargs)
+    return wrapper
 
 # views/admin_routes.py
-admin_bp.add_url_rule("/admin/reset-db", view_func=admin_controller.reset_database, methods=["POST"])
+admin_bp.add_url_rule("/admin/reset-db", view_func=require_admin(admin_controller.reset_database), methods=["POST"])
 ```
 **Antes (Node)**
 ```js
-app.delete('/api/users/:id', (req, res) => {
-  this.db.run("DELETE FROM users WHERE id = ?", [req.params.id], (err) => {
-    res.send("Usuário deletado, mas as matrículas e pagamentos ficaram sujos no banco.");
-  });
-});
+app.get('/api/admin/financial-report', report);   // anônimo
+app.delete('/api/users/:id', remove);             // anônimo
 ```
 **Depois (Node)**
 ```js
-// models/userModel.js
-async deleteById(id) { return this.db.run('DELETE FROM users WHERE id = ?', [id]); }
-// controllers/userController.js — erro do banco vai para o error handler central
-const remove = (userModel) => async (req, res) => {
-  await userModel.deleteById(req.params.id);
-  res.send('Usuário deletado, mas as matrículas e pagamentos ficaram sujos no banco.');
+// services/tokenService.js
+const sign = (data) => crypto.createHmac('sha256', config.secretKey).update(data).digest('base64url');
+const issue = (userId) => {
+  const body = Buffer.from(JSON.stringify({ sub: userId, exp: Date.now() + config.tokenTtlMs })).toString('base64url');
+  return `${body}.${sign(body)}`;
 };
-// views/userRoutes.js
-router.delete('/api/users/:id', asyncHandler(remove(userModel)));
+const read = (token = '') => {
+  const [body, signature] = token.split('.');
+  if (!body || !signature) return null;
+  const expected = Buffer.from(sign(body)), received = Buffer.from(signature);
+  if (expected.length !== received.length || !crypto.timingSafeEqual(expected, received)) return null;
+  const { sub, exp } = JSON.parse(Buffer.from(body, 'base64url').toString());
+  return exp > Date.now() ? sub : null;
+};
+
+// middlewares/requireAdmin.js
+module.exports = ({ tokenService, userModel }) => asyncHandler(async (req, res, next) => {
+  const [scheme, token] = (req.headers.authorization || '').split(' ');
+  const id = scheme === 'Bearer' ? tokenService.read(token) : null;
+  const user = id ? await userModel.findById(id) : null;
+  if (!user) throw new AppError('Autenticação obrigatória', 401);
+  if (user.role !== 'admin') throw new AppError('Acesso restrito a administradores', 403);
+  next();
+});
+
+// views/adminRoutes.js
+router.get('/api/admin/financial-report', requireAdmin, asyncHandler(report));
+router.delete('/api/users/:id', requireAdmin, asyncHandler(remove));
 ```
-No relatório (Fase 2), a recomendação do AP-06 é registrar autenticação/autorização como trabalho futuro; na saída da Fase 3, o AP-06 aparece em "Zero anti-patterns remaining" como remanescente, com o motivo "corrigir exige credencial nova e mudaria o contrato do endpoint".
+**Depois de aplicar, prove:** sem token → 401; token inventado → 401; usuário comum → 403; admin → a mesma resposta de antes; rota de execução livre → 404.

@@ -1,18 +1,10 @@
 from flask import Blueprint
 
-from src.controllers import pedido_controller
+from ..controllers import pedido_controller
 
-pedido_bp = Blueprint("pedidos", __name__)
+bp = Blueprint("pedidos", __name__)
 
-pedido_bp.add_url_rule("/pedidos", view_func=pedido_controller.criar_pedido, methods=["POST"])
-pedido_bp.add_url_rule("/pedidos", view_func=pedido_controller.listar_todos_pedidos, methods=["GET"])
-pedido_bp.add_url_rule(
-    "/pedidos/usuario/<int:usuario_id>",
-    view_func=pedido_controller.listar_pedidos_usuario,
-    methods=["GET"],
-)
-pedido_bp.add_url_rule(
-    "/pedidos/<int:pedido_id>/status",
-    view_func=pedido_controller.atualizar_status_pedido,
-    methods=["PUT"],
-)
+bp.add_url_rule("/pedidos", view_func=pedido_controller.criar, methods=["POST"])
+bp.add_url_rule("/pedidos", view_func=pedido_controller.listar_todos, methods=["GET"])
+bp.add_url_rule("/pedidos/usuario/<int:usuario_id>", view_func=pedido_controller.listar_por_usuario, methods=["GET"])
+bp.add_url_rule("/pedidos/<int:pedido_id>/status", view_func=pedido_controller.atualizar_status, methods=["PUT"])

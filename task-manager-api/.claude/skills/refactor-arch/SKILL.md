@@ -68,25 +68,29 @@ Leia `references/mvc-guidelines.md` e `references/refactoring-playbook.md` antes
 
 1. Para cada finding, escolha o padrão do playbook (coluna `PB-xx` do catálogo).
 2. Defina a estrutura alvo conforme `mvc-guidelines.md`, **adaptada ao nível de organização** do projeto (seção 3): monolito, God Class ou camadas parciais.
-3. Liste as mudanças de contrato que serão necessárias e que são permitidas (seção 4 de `mvc-guidelines.md`). Qualquer outra mudança de contrato é proibida.
+3. Liste as mudanças de contrato que os findings **obrigam** (seção 4 de `mvc-guidelines.md`). Qualquer outra mudança de contrato é proibida.
+4. Monte a **lista de correções obrigatórias**: para cada finding CRITICAL e HIGH, quebre a `Recommendation` do relatório em itens verificáveis (um por verbo: remover, exigir, validar, trocar...), somando as regras do playbook correspondente (ex.: PB-04 "nunca senha padrão"). Nenhum item pode ser adiado como "trabalho futuro" nem ficar como remanescente.
 
 ### 3.3 Execução
 
 1. Crie a estrutura de diretórios e mova cada responsabilidade para a sua camada: config, models, views/routes, controllers, services (quando necessário), middlewares e o entry point (composition root).
 2. Aplique os padrões do playbook a todos os findings: configuração por ambiente, queries parametrizadas, hash de senha, remoção de dados sensíveis, error handler central, conexão sem estado global, transações, eliminação de N+1, substituição de APIs deprecated, constantes, validação única, limpeza de código morto.
-3. Preserve o contrato: mesmos métodos e caminhos, mesmo formato de resposta, mesmo comando de start e porta padrão, mesmos dados de seed. Atualize o manifesto (ex.: `scripts.start`) e o README do projeto só no que mudou para rodar.
-4. Remova os arquivos antigos cuja responsabilidade foi totalmente movida. Não deixe código duplicado entre a estrutura antiga e a nova.
-5. Se surgirem variáveis de ambiente novas, crie/atualize `.env.example` com os nomes (sem valores secretos).
+3. Aplique **por inteiro** cada item da lista de correções obrigatórias: corrigir parte de uma recomendação não encerra o finding. Se o projeto precisar de login, papel de usuário ou usuário admin de teste para cumprir um item, crie-os (seção 4 de `mvc-guidelines.md`) e documente as credenciais de teste no README.
+4. Preserve o restante do contrato: mesmos métodos e caminhos, mesmo formato de resposta, mesmo comando de start e porta padrão, mesmos dados de seed. Atualize o manifesto (ex.: `scripts.start`) e o README do projeto só no que mudou para rodar.
+5. Remova os arquivos antigos cuja responsabilidade foi totalmente movida. Não deixe código duplicado entre a estrutura antiga e a nova.
+6. Se surgirem variáveis de ambiente novas, crie/atualize `.env.example` com os nomes (sem valores secretos).
 
 ### 3.4 Validação
 
 1. Verifique sintaxe/importação dos arquivos (ex.: `python -m py_compile`, `node --check`).
 2. Suba a aplicação refatorada com o **mesmo comando de start** (e os mesmos passos prévios). Ela tem que iniciar sem erros.
-3. Repita as **mesmas requisições** da linha de base e compare status code e chaves de resposta.
+3. Repita as **mesmas requisições** da linha de base e compare status code e chaves de resposta. Nas rotas que passaram a ser protegidas, faça o login com o admin de teste documentado no README e envie o token.
    - Diferença que corresponde a uma mudança de contrato permitida (3.2.3) → registre como esperada.
    - Qualquer outra diferença ou erro → corrija o código e repita a validação desde o passo 1 (até 3 tentativas; se persistir, reporte o que falhou com a saída do erro).
-4. Varra novamente o código novo com os sinais do catálogo para confirmar que os findings da Fase 2 foram eliminados; liste o que eventualmente permanecer e por quê.
-5. Encerre o processo que você iniciou e apague os bancos/arquivos gerados pela validação que sejam ignorados pelo `.gitignore`.
+4. **Testes negativos**, quando o finding correspondente existir: rota protegida sem token → 401; com token inventado (inclusive o formato falso antigo) → 401; com usuário comum → 403; rota de execução livre → 404; **cada** rota `DELETE` sem token → 401; criação/checkout sem senha, ou com senha que não é texto → 400; papel de admin enviado no corpo por anônimo → ignorado.
+5. Releia a lista de correções obrigatórias item a item e aponte o arquivo:linha que cumpre cada um. Item sem evidência volta para a 3.3.
+6. Varra novamente o código novo com os sinais do catálogo. Nenhum CRITICAL ou HIGH pode permanecer; MEDIUM ou LOW que permanecer é listado com o motivo.
+7. Encerre o processo que você iniciou e apague os bancos/arquivos gerados pela validação que sejam ignorados pelo `.gitignore`.
 
 ### 3.5 Saída da Fase 3
 
@@ -103,13 +107,21 @@ PHASE 3: REFACTORING COMPLETE
 <AP-xx — arquivo novo onde foi corrigido (PB-xx)>
 
 ## Contract changes (expected)
-<mudanças permitidas aplicadas, ou "Nenhuma">
+<mudanças aplicadas, ou "Nenhuma">
+
+## Critical and High recommendations
+<AP-xx — item da recomendação — arquivo:linha que o cumpre>
+
+## Test credentials
+<onde estão no README e como obter o token>
 
 ## Validation
   ✓|✗ Application boots without errors (<comando de start>)
   ✓|✗ All endpoints respond correctly (<n>/<n>)
       <MÉTODO caminho: status antes → status depois>
-  ✓|✗ Zero anti-patterns remaining (<ou lista do que restou>)
+  ✓|✗ Negative tests (401/403/404/400)
+  ✓|✗ No CRITICAL or HIGH remaining
+  ✓|✗ Zero anti-patterns remaining (<ou lista de MEDIUM/LOW que restou>)
 
 ## MVC checklist
   ✓|✗ Estrutura de diretórios segue padrão MVC

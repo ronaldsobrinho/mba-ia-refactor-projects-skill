@@ -1,9 +1,46 @@
 import sqlite3
 
-from flask import current_app, g
+from flask import g
 from werkzeug.security import generate_password_hash
 
-SEED_PRODUTOS = [
+from .config.settings import Settings
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS produtos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nome TEXT,
+    descricao TEXT,
+    preco REAL,
+    estoque INTEGER,
+    categoria TEXT,
+    ativo INTEGER DEFAULT 1,
+    criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS usuarios (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nome TEXT,
+    email TEXT,
+    senha TEXT,
+    tipo TEXT DEFAULT 'cliente',
+    criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS pedidos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    usuario_id INTEGER,
+    status TEXT DEFAULT 'pendente',
+    total REAL,
+    criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS itens_pedido (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pedido_id INTEGER,
+    produto_id INTEGER,
+    quantidade INTEGER,
+    preco_unitario REAL
+);
+"""
+
+PRODUTOS_SEED = [
     ("Notebook Gamer", "Notebook potente para jogos", 5999.99, 10, "informatica"),
     ("Mouse Wireless", "Mouse sem fio ergonômico", 89.90, 50, "informatica"),
     ("Teclado Mecânico", "Teclado mecânico RGB", 299.90, 30, "informatica"),
@@ -16,99 +53,10 @@ SEED_PRODUTOS = [
     ("Camiseta Dev", "Camiseta estampa código", 59.90, 100, "vestuario"),
 ]
 
-SEED_USUARIOS = [
-    ("Admin", "admin@loja.com", "admin123", "admin"),
-    ("João Silva", "joao@email.com", "123456", "cliente"),
-    ("Maria Santos", "maria@email.com", "senha123", "cliente"),
-]
-
-
-def _criar_schema(conn):
-    cursor = conn.cursor()
-    cursor.execute(
-        """
-        CREATE TABLE IF NOT EXISTS produtos (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            nome TEXT,
-            descricao TEXT,
-            preco REAL,
-            estoque INTEGER,
-            categoria TEXT,
-            ativo INTEGER DEFAULT 1,
-            criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-        """
-    )
-    cursor.execute(
-        """
-        CREATE TABLE IF NOT EXISTS usuarios (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            nome TEXT,
-            email TEXT,
-            senha TEXT,
-            tipo TEXT DEFAULT 'cliente',
-            criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-        """
-    )
-    cursor.execute(
-        """
-        CREATE TABLE IF NOT EXISTS pedidos (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            usuario_id INTEGER,
-            status TEXT DEFAULT 'pendente',
-            total REAL,
-            criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-        """
-    )
-    cursor.execute(
-        """
-        CREATE TABLE IF NOT EXISTS itens_pedido (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            pedido_id INTEGER,
-            produto_id INTEGER,
-            quantidade INTEGER,
-            preco_unitario REAL
-        )
-        """
-    )
-    conn.commit()
-
-
-def _seed_inicial(conn):
-    cursor = conn.cursor()
-    cursor.execute("SELECT COUNT(*) FROM produtos")
-    if cursor.fetchone()[0] != 0:
-        return
-
-    cursor.executemany(
-        "INSERT INTO produtos (nome, descricao, preco, estoque, categoria) VALUES (?, ?, ?, ?, ?)",
-        SEED_PRODUTOS,
-    )
-
-    usuarios_com_hash = [
-        (nome, email, generate_password_hash(senha), tipo)
-        for nome, email, senha, tipo in SEED_USUARIOS
-    ]
-    cursor.executemany(
-        "INSERT INTO usuarios (nome, email, senha, tipo) VALUES (?, ?, ?, ?)",
-        usuarios_com_hash,
-    )
-    conn.commit()
-
-
-def init_db(app):
-    conn = sqlite3.connect(app.config["DB_PATH"])
-    conn.row_factory = sqlite3.Row
-    _criar_schema(conn)
-    _seed_inicial(conn)
-    conn.close()
-
 
 def get_db():
     if "db" not in g:
-        g.db = sqlite3.connect(current_app.config["DB_PATH"])
+        g.db = sqlite3.connect(Settings.DB_PATH)
         g.db.row_factory = sqlite3.Row
     return g.db
 
@@ -122,4 +70,28 @@ def close_db(_exc=None):
 def init_app(app):
     app.teardown_appcontext(close_db)
     with app.app_context():
-        init_db(app)
+        db = get_db()
+        db.executescript(SCHEMA)
+        db.commit()
+        _seed_if_empty(db)
+
+
+def _seed_if_empty(db):
+    if db.execute("SELECT COUNT(*) FROM produtos").fetchone()[0] == 0:
+        db.executemany(
+            "INSERT INTO produtos (nome, descricao, preco, estoque, categoria) VALUES (?, ?, ?, ?, ?)",
+            PRODUTOS_SEED,
+        )
+
+    if db.execute("SELECT COUNT(*) FROM usuarios").fetchone()[0] == 0:
+        usuarios_seed = [
+            ("Admin", "admin@loja.com", generate_password_hash(Settings.ADMIN_SEED_PASSWORD), "admin"),
+            ("João Silva", "joao@email.com", generate_password_hash("123456"), "cliente"),
+            ("Maria Santos", "maria@email.com", generate_password_hash("senha123"), "cliente"),
+        ]
+        db.executemany(
+            "INSERT INTO usuarios (nome, email, senha, tipo) VALUES (?, ?, ?, ?)",
+            usuarios_seed,
+        )
+
+    db.commit()

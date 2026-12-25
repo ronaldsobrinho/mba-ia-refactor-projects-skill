@@ -1,15 +1,15 @@
-function createUserController({ userModel, enrollmentModel, paymentModel, runInTransaction }) {
-    return async function deleteUser(req, res) {
-        const { id } = req.params;
+const { AppError } = require('../middlewares/errorHandler');
 
-        await runInTransaction(async () => {
-            await paymentModel.deleteByUserEnrollments(id);
-            await enrollmentModel.deleteByUserId(id);
-            await userModel.deleteById(id);
-        });
+module.exports = function createUserController({ userService }) {
+    return {
+        async deleteUser(req, res) {
+            const id = Number(req.params.id);
+            if (!Number.isInteger(id) || id <= 0) {
+                throw new AppError('Bad Request', 400);
+            }
 
-        res.send('Usuário deletado, mas as matrículas e pagamentos ficaram sujos no banco.');
+            await userService.deleteUser(id);
+            res.status(200).send('Usuário deletado e matrículas/pagamentos relacionados removidos.');
+        },
     };
-}
-
-module.exports = { createUserController };
+};
